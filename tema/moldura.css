@@ -1,0 +1,23 @@
+/* Moldura da página: abas, winbar, statusline e linha de comando. Cores vêm de everblush.css. */
+.tabs { display: flex; flex-wrap: wrap; background: var(--barra); position: sticky; top: 0; z-index: 2; }
+.ab { padding: .2em 1.5ch; color: var(--apagado); text-decoration: none; }
+.ab:hover { color: var(--texto); }
+.ab.at { background: var(--fundo); color: var(--texto); }
+.tabs .sp, .stl .sp { flex: 1; }
+.tabs .lg { padding: .2em 1.5ch; color: var(--apagado); text-decoration: none; }
+.tabs .lg b { color: var(--titulo2); }
+.wb { padding: .1em 1ch .1em 7ch; color: var(--apagado); font-size: .9em; }
+.stl { position: sticky; bottom: 1.6em; display: flex; flex-wrap: wrap; gap: 0 2ch; background: var(--barra); z-index: 2; }
+.stl .md { background: var(--c-green); color: var(--barra); font-weight: 700; padding: 0 1ch; }
+.stl .md.ins { background: var(--c-blue); }
+.stl span { color: var(--apagado); }
+.stl .pos { background: var(--cursor); color: var(--texto); padding: 0 1ch; }
+.cmdl { position: sticky; bottom: 0; height: 1.6em; padding: 0 1ch; background: var(--fundo); color: var(--apagado); white-space: pre; overflow: hidden; }
+.ln.cur { background: var(--cursor); }
+.ln.cur .nr { color: var(--titulo2); }
+mark.hit { background: var(--titulo2); color: var(--fundo); }
+@media (max-width: 640px) {
+  .wb { padding-left: 1ch; }
+  .stl span:not(.pos):not(.md) { display: none; }
+}
+@media print { .tabs, .wb, .stl, .cmdl { display: none; } }

@@ -1,0 +1,39 @@
+# Copie para .github/workflows/publicar.yml no repositório do SEU site
+# (o que tem site.yaml e conteudo/). Em Settings → Pages, escolha "GitHub Actions".
+name: publicar
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Jose-Francisco-Mariano-Dos-Santos/cms-neovim
+          path: .cms
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node .cms/build.mjs . _site --estrito
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

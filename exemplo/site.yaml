@@ -1,0 +1,6 @@
+# configuração do site de exemplo
+nome: meu site
+autor: Seu Nome
+url: https://usuario.github.io
+base: /
+idiomas: [pt, en]

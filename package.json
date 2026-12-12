@@ -5,6 +5,11 @@
   "description": "Motor de site/CMS no estilo Neovim (Everblush). Sem dependências.",
   "scripts": {
     "test": "node --test teste/*.test.js",
-    "previa": "node ferramentas/previa.mjs ../portfolio"
+    "build": "node build.mjs",
+    "previa": "node ferramentas/previa.mjs ../portfolio",
+    "exemplo": "node build.mjs exemplo && python3 -m http.server -d exemplo/_site 8000"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }

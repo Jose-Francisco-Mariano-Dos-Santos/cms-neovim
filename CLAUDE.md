@@ -25,9 +25,8 @@ Plano completo e decisões: `ARQUITETURA.md`. Grafo do código: `graphify-out/GR
 - ` :: ` = texto à direita (títulos) / texto virtual (outras linhas). `![[pasta/|cols]]` lista pasta; `![[dados/x.yaml]]` vira tabela.
 - HTML do usuário é escapado; esquemas de URL fora de http/https/mailto/tel são bloqueados.
 
-## Estado (2026-12-05)
-- [x] A1 formatos · [x] A2 render + testes + prévia
-- [ ] A3 `build.mjs` + GitHub Actions (busca JSON, backlinks, sitemap, 404, git signs reais, `atualizado` pelo git, palavras das tabelas de dados na contagem)
-- [ ] A4 navegação (neo-tree, telescope, `:` comandos, abas, quickfix, marks, `#L12`) · [ ] A5 `/admin` (token na sessão, `:w` = commit) · [ ] A6 trocar o portfólio publicado
-- Depois: B blog/notas (RSS, giscus), C motor genérico (+ currículo gerado de `dados/`).
-- Sem git ainda; nada publicado. Commit/push só quando o usuário pedir.
+## Estado (2026-12-12)
+- [x] A1 formatos · [x] A2 render + testes
+- [x] A3 parcial: `build.mjs`/`motor/build.js` (páginas, tags, 404, sitemap, robots, busca.json, .nojekyll), `motor/pagina.js` (moldura), `tema/nav.js` (j/k, gg/G, ^d/^u, /, n/N, gt/gT, #L12), `exemplo/`, CI 3 SOs, `modelos/publicar.yml`. 30 testes.
+- [ ] telescope sobre busca.json, neo-tree, `:` · [ ] A5 `/admin` · [ ] A6 trocar o portfólio publicado (usar modelos/publicar.yml)
+- Repo: github.com/Jose-Francisco-Mariano-Dos-Santos/cms-neovim (push via `git@github-gmail:`).

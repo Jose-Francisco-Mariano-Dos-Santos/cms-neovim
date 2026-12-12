@@ -1,0 +1,9 @@
+campos: [nome, uso]
+colunas:
+  pt: [ferramenta, uso]
+  en: [tool, use]
+itens:
+  - nome: Neovim
+    uso: editar o conteúdo
+  - nome: Node.js
+    uso: gerar o site
