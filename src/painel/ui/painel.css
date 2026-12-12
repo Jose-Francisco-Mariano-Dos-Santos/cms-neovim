@@ -71,7 +71,7 @@ button.selo { background: none; font: inherit; font-size: .78rem; cursor: pointe
 label.campo { display: block; margin-bottom: .85rem; }
 label.campo > span { display: block; font-size: .85rem; font-weight: 600; margin-bottom: .25rem; }
 label.campo small { display: block; color: var(--apagado); font-size: .78rem; margin-top: .2rem; }
-input[type=text], input[type=number], input[type=search], select, textarea {
+input[type=text], input[type=password], input[type=number], input[type=search], select, textarea {
   font: inherit; color: var(--texto); background: var(--campo); border: 1px solid var(--borda); border-radius: 5px; padding: .42rem .6rem; width: 100%;
 }
 input:focus, select:focus, textarea:focus { outline: 2px solid #2f5a5a; border-color: var(--ciano); }
@@ -126,8 +126,8 @@ textarea.quebra { white-space: pre-wrap; }
 
 /* avisos e diálogo */
 #avisos { position: fixed; right: 1rem; bottom: 1rem; display: flex; flex-direction: column; gap: .5rem; z-index: 10; }
-.aviso { background: var(--cartao); border: 1px solid var(--borda); border-left: 4px solid var(--verde); padding: .6rem .9rem; border-radius: 6px; max-width: 420px; box-shadow: 0 6px 20px #0008; }
-.aviso.erro { border-left-color: var(--verm); }
+.toast { background: var(--cartao); border: 1px solid var(--borda); border-left: 4px solid var(--verde); padding: .6rem .9rem; border-radius: 6px; max-width: 420px; box-shadow: 0 6px 20px #0008; }
+.toast.erro { border-left-color: var(--verm); }
 dialog { background: var(--cartao); color: var(--texto); border: 1px solid var(--borda); border-radius: 10px; padding: 1.2rem 1.4rem; width: min(520px, 92vw); }
 dialog::backdrop { background: #000a; }
 dialog h2 { margin-top: 0; color: var(--texto); font-size: 1.1rem; }
@@ -136,6 +136,12 @@ dialog .botoes { display: flex; justify-content: flex-end; gap: .5rem; margin-to
 .ajuda td:first-child { font-family: var(--mono); font-size: .85rem; white-space: nowrap; }
 .campo-bool { margin: .3rem 0 .85rem; }
 .campo-bool small { display: block; color: var(--apagado); font-size: .78rem; margin-top: .2rem; }
+
+/* sessão */
+body.sem-sessao .lateral, body.sem-sessao .ver-site { display: none; }
+form.login { max-width: 380px; margin: 8vh auto 0; }
+form.login h1 { margin-top: 0; }
+.usuario { display: flex; gap: .4rem; align-items: center; font-size: .9rem; }
 
 /* histórico e "mais opções" */
 dialog.largo { width: min(980px, 95vw); }

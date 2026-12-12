@@ -137,8 +137,17 @@ Baseadas em reclamações recorrentes de outros CMS: perda de texto e excesso de
 painel carregado de opções (Joomla), falhas de segurança no plugin de administração (Grav),
 fluxo editorial instável (Decap), configuração pesada (Strapi).
 - **Máxima — dados e segurança:**
-  - feito: histórico de versões, recuperação de texto não salvo, lixeira, backup, CSP, conferência do tipo real dos envios;
-  - a fazer: banco de dados opcional (`node:sqlite`, com os arquivos continuando como fonte da verdade e importação/exportação sem perda), usuários com papéis, senha `scrypt` e 2FA TOTP, registro de auditoria, backups automáticos com rotação, criptografia e verificação de integridade (SHA-256), retenção e LGPD.
+  - feito:
+    - histórico de versões, recuperação de texto não salvo, lixeira, backup, CSP, conferência do tipo real dos envios;
+    - banco opcional em `src/dados/` (`node:sqlite`; os arquivos continuam sendo a fonte da verdade, com importação/exportação sem perda);
+    - usuários com papéis, senha `scrypt`, 2FA TOTP e bloqueio progressivo;
+    - registro de auditoria;
+    - backups automáticos com rotação, cifra AES-256-GCM e manifesto SHA-256;
+    - retenção configurável em `site.yaml`;
+  - a fazer:
+    - adaptadores PostgreSQL/MySQL pela mesma interface;
+    - LGPD para formulários de contato (quando existirem);
+    - expor o painel fora do `127.0.0.1` (HTTPS obrigatório, só com usuários).
 - **Média:**
   - renomear/mover atualizando links;
   - commit pelo painel;

@@ -6,6 +6,8 @@ import { parseYAML } from '/_painel/nucleo/yaml.js';
 const $app = document.getElementById('app');
 const mostrar = (...els) => $app.replaceChildren(...els.filter(Boolean));
 let E = null;          // estado do site (GET /estado)
+let EU = null;         // sessão: modo (local | usuarios), usuário, permissões (GET /eu)
+const podeFazer = acao => !!EU?.permissoes?.includes(acao);
 let sair = null;       // função de limpeza da tela atual
 let guardaSujo = null; // () => true se há alterações não salvas
 
@@ -31,12 +33,13 @@ async function api(rota, { method = 'GET', body, raw } = {}) {
   if (raw) opt.body = raw;
   const r = await fetch('/_painel/api/' + rota, opt);
   const j = await r.json().catch(() => ({ erro: 'resposta inválida do servidor' }));
+  if (r.status === 401 && EU?.modo === 'usuarios' && rota !== 'entrar') { telaLogin('Sua sessão terminou. Entre de novo.'); }
   if (!r.ok) throw Object.assign(new Error(j.erro || r.statusText), { cod: r.status });
   return j;
 }
 
 function avisar(msg, erro = false) {
-  const el = h('div', { class: 'aviso' + (erro ? ' erro' : ''), role: erro ? 'alert' : 'status' }, msg);
+  const el = h('div', { class: 'toast' + (erro ? ' erro' : ''), role: erro ? 'alert' : 'status' }, msg);
   const caixa = document.getElementById('avisos');
   caixa.append(el);
   while (caixa.children.length > 3) caixa.firstElementChild.remove();
@@ -77,7 +80,8 @@ async function recarregarEstado() {
 }
 
 // ---------- roteador ----------
-const ROTAS = { '': telaInicio, paginas: telaPaginas, editar: telaEditor, midia: telaMidia, dados: telaDados, config: telaConfig, gerar: telaGerar, lixeira: telaLixeira, ajuda: telaAjuda };
+const ROTAS = { '': telaInicio, paginas: telaPaginas, editar: telaEditor, midia: telaMidia, dados: telaDados, config: telaConfig, gerar: telaGerar,
+  lixeira: telaLixeira, usuarios: telaUsuarios, conta: telaConta, registro: telaRegistro, ajuda: telaAjuda };
 let hashAtual = location.hash;
 
 async function rotear() {
@@ -118,7 +122,7 @@ async function telaInicio() {
       h('button', { class: 'bt', onclick: () => novaPagina('nota') }, '+ Nova nota'),
       h('a', { class: 'bt', href: '#/midia' }, 'Enviar arquivo'),
       h('a', { class: 'bt', href: '#/gerar' }, 'Gerar site'),
-      h('a', { class: 'bt', href: '/_painel/api/backup', download: '', title: 'Baixa site.yaml, conteudo/ e gravacoes/ num arquivo .tar.gz' }, 'Baixar backup')),
+      podeFazer('backup') ? h('a', { class: 'bt', href: '/_painel/api/backup', download: '', title: 'Baixa site.yaml, conteudo/ e gravacoes/ num arquivo .tar.gz' }, 'Baixar backup') : null),
     h('div', { class: 'duas' },
       h('div', {},
         h('h2', {}, 'Precisam de atenção'),
@@ -191,7 +195,7 @@ async function telaPaginas(q) {
     const traducao = p.lang === 'pt' && E.idiomas.includes('en') && !tem.has(relEn)
       ? h('button', { class: 'bt peq', title: 'Criar a versão em inglês (copia o texto atual para traduzir)', onclick: () => traduzir(p.rel) }, '+ inglês') : null;
     return h('tr', {},
-      h('td', {}, h('button', { class: 'selo ' + (p.rascunho ? 'ras' : 'pub'), title: 'Clique para alternar', onclick: () => alternarRascunho(p) }, p.rascunho ? 'Rascunho' : 'Publicada')),
+      h('td', {}, h('button', { class: 'selo ' + (p.rascunho ? 'ras' : 'pub'), title: podeFazer('publicar') ? 'Clique para alternar' : 'Só editores publicam', disabled: !podeFazer('publicar'), onclick: () => alternarRascunho(p) }, p.rascunho ? 'Rascunho' : 'Publicada')),
       h('td', {}, h('a', { class: 'tit', href: editar }, p.titulo), h('span', { class: 'rel' }, p.rel)),
       h('td', {}, NOME_TIPO[p.tipo] ?? p.tipo, p.status ? h('span', { class: 'rel' }, p.status) : null),
       h('td', {}, p.lang.toUpperCase(), ' ', traducao),
@@ -200,7 +204,7 @@ async function telaPaginas(q) {
       h('td', {}, h('div', { class: 'barra-acoes', style: 'margin:0;flex-wrap:nowrap' },
         h('a', { class: 'bt peq', href: editar }, 'Editar'),
         h('a', { class: 'bt peq', href: p.url, target: '_blank', rel: 'noopener' }, 'Ver'),
-        h('button', { class: 'bt peq perigo', onclick: () => excluir(p.rel, p.titulo) }, 'Excluir'))));
+        podeFazer('excluir') ? h('button', { class: 'bt peq perigo', onclick: () => excluir(p.rel, p.titulo) }, 'Excluir') : null)));
   }
 
   async function traduzir(rel) {
@@ -543,7 +547,7 @@ async function telaMidia() {
     h('div', { class: 'acoes' },
       h('button', { class: 'bt peq', title: 'Copia o código para colar numa página', onclick: () => navigator.clipboard.writeText(`![[${m.rel}]]`).then(() => avisar('Código copiado: ![[' + m.rel + ']]')) }, 'Copiar código'),
       h('a', { class: 'bt peq', href: m.url, target: '_blank', rel: 'noopener' }, 'Abrir'),
-      h('button', { class: 'bt peq perigo', onclick: async () => {
+      !podeFazer('excluir') ? null : h('button', { class: 'bt peq perigo', onclick: async () => {
         if (!(await confirmar('Excluir arquivo', `Mover ${m.rel} para a lixeira?`, 'Mover para a lixeira', 'perigo'))) return;
         try { await api('excluir', { method: 'POST', body: { rel: m.rel } }); avisar('Movido para a lixeira.'); telaMidia(); } catch (e) { falhou(e); }
       } }, 'Excluir')))));
@@ -633,6 +637,7 @@ async function telaGerar() {
 // ---------- lixeira e backup ----------
 async function telaLixeira() {
   const { pasta, itens } = await api('lixeira');
+  if (!podeFazer('excluir')) return mostrar(h('h1', {}, 'Lixeira e backup'), h('h2', {}, 'Cópias de segurança'), await secaoBackups());
   const restaurar = async it => {
     try { const r = await api('restaurar', { method: 'POST', body: { id: it.id } }); avisar('Restaurado: ' + r.rel); telaLixeira(); }
     catch (e) { falhou(e); }
@@ -645,11 +650,44 @@ async function telaLixeira() {
         h('td', { class: 'apagado' }, quando(it.quando)),
         h('td', {}, h('button', { class: 'bt peq', onclick: () => restaurar(it) }, 'Restaurar'))))))
       : h('p', { class: 'apagado' }, 'A lixeira está vazia.'),
-    h('h2', {}, 'Cópia de segurança'),
+    h('h2', {}, 'Cópias de segurança'),
+    await secaoBackups());
+}
+
+async function secaoBackups() {
+  const { backups, cifra } = await api('backups');
+  const caixa = h('div');
+  const verificar = async b => {
+    try {
+      const r = await api('backups/verificar', { method: 'POST', body: { nome: b.nome } });
+      r.ok ? avisar(`${b.nome}: íntegro (${r.arquivos} arquivos).`) : avisar(`${b.nome}: problemas — ${r.problemas.join('; ')}`, true);
+    } catch (e) { falhou(e); }
+  };
+  const restaurar = async b => {
+    if (!(await confirmar('Restaurar backup', `Os arquivos de ${b.nome} serão extraídos numa pasta NOVA ao lado do site (o site atual não é alterado). Depois, copie o que precisar.`, 'Restaurar em pasta nova'))) return;
+    try { const r = await api('backups/restaurar', { method: 'POST', body: { nome: b.nome } }); avisar(`${r.restaurados} arquivos em ${r.destino}`); } catch (e) { falhou(e); }
+  };
+  caixa.append(
     h('div', { class: 'caixa info' },
-      h('p', { style: 'margin-top:0' }, 'Baixe uma cópia completa do conteúdo (site.yaml, conteudo/ e gravacoes/) num único arquivo .tar.gz. Guarde-a fora deste computador.'),
-      h('a', { class: 'bt prim', href: '/_painel/api/backup', download: '' }, 'Baixar backup'),
-      h('p', { class: 'apagado', style: 'margin-bottom:0' }, 'Cada arquivo salvo pelo painel também guarda até 30 versões anteriores (botão Histórico no editor).')));
+      h('p', { style: 'margin-top:0' }, 'O painel faz um backup automático por dia ao ser aberto (mantém 7 diários e 1 por semana durante 4 semanas) em ',
+        h('code', {}, '.cms/backups/'), '. Cada backup tem um manifesto com a impressão (SHA-256) de cada arquivo, para conferir a integridade.'),
+      h('p', {}, cifra ? h('span', { class: 'ok-campo' }, 'Os backups são cifrados (AES-256-GCM) com a senha de CMS_BACKUP_SENHA.')
+        : h('span', { class: 'sujo' }, 'Os backups não estão cifrados. Para cifrar, abra o painel com a variável CMS_BACKUP_SENHA definida.')),
+      h('div', { class: 'barra-acoes', style: 'margin:0' },
+        h('button', { class: 'bt prim', onclick: async () => { try { const r = await api('backups', { method: 'POST', body: {} }); avisar('Backup criado: ' + r.nome); rotear(); } catch (e) { falhou(e); } } }, 'Criar backup agora'),
+        h('a', { class: 'bt', href: '/_painel/api/backup', download: '' }, 'Baixar cópia imediata'))),
+    backups.length ? h('table', { style: 'margin-top:1rem' }, h('thead', {}, h('tr', {}, ['Backup', 'Tipo', 'Tamanho', ''].map(t => h('th', {}, t)))),
+      h('tbody', {}, backups.map(b => h('tr', {},
+        h('td', {}, DATA(b.quando), h('span', { class: 'rel' }, b.nome)),
+        h('td', {}, b.tipo === 'auto' ? 'automático' : 'manual', b.cifrado ? h('span', { class: 'rel' }, 'cifrado') : null),
+        h('td', { class: 'apagado' }, tam(b.tamanho)),
+        h('td', {}, h('div', { class: 'barra-acoes', style: 'margin:0' },
+          h('button', { class: 'bt peq', onclick: () => verificar(b) }, 'Verificar'),
+          h('a', { class: 'bt peq', href: '/_painel/api/backups/baixar?nome=' + encodeURIComponent(b.nome), download: '' }, 'Baixar'),
+          podeFazer('config') ? h('button', { class: 'bt peq', onclick: () => restaurar(b) }, 'Restaurar') : null))))))
+      : h('p', { class: 'apagado' }, 'Nenhum backup guardado ainda.'),
+    h('p', { class: 'apagado' }, 'Guarde cópias também fora deste computador. Cada arquivo salvo pelo painel ainda mantém até 30 versões anteriores (botão Histórico no editor).'));
+  return caixa;
 }
 
 // ---------- ajuda ----------
@@ -675,5 +713,180 @@ function telaAjuda() {
     h('p', {}, h('kbd', {}, 'Ctrl+S'), ' salva no editor.')));
 }
 
-window.addEventListener('hashchange', rotear);
-rotear();
+// ---------- sessão: login, usuários, conta, registro ----------
+function telaLogin(msg = '') {
+  sair?.(); sair = null; guardaSujo = null;
+  document.body.classList.add('sem-sessao');
+  document.getElementById('avisos').replaceChildren();
+  const fLogin = h('input', { type: 'text', autocomplete: 'username', required: true, autocapitalize: 'none' });
+  const fSenha = h('input', { type: 'password', autocomplete: 'current-password', required: true });
+  const fCodigo = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '\\d{6}', maxlength: 6 });
+  const campoCodigo = h('label', { class: 'campo', hidden: true }, h('span', {}, 'Código de verificação (aplicativo autenticador)'), fCodigo);
+  const erro = h('p', { class: 'erro-campo', role: 'alert' }, msg);
+  const bt = h('button', { class: 'bt prim', type: 'submit' }, 'Entrar');
+  const form = h('form', { class: 'caixa login', onsubmit: async e => {
+    e.preventDefault(); bt.disabled = true; erro.textContent = '';
+    try {
+      const r = await fetch('/_painel/api/entrar', { method: 'POST', headers: { 'X-CMS': '1', 'content-type': 'application/json' },
+        body: JSON.stringify({ login: fLogin.value.trim(), senha: fSenha.value, codigo: fCodigo.value.trim() || undefined }) });
+      const j = await r.json();
+      if (j.precisa2fa) { campoCodigo.hidden = false; fCodigo.focus(); erro.textContent = j.erro ?? ''; }
+      else if (!r.ok) erro.textContent = j.erro ?? 'não foi possível entrar';
+      else { document.body.classList.remove('sem-sessao'); fSenha.value = ''; await iniciar(); return; }
+    } catch (e2) { erro.textContent = e2.message; }
+    bt.disabled = false;
+  } },
+    h('h1', {}, 'Entrar no painel'),
+    h('label', { class: 'campo' }, h('span', {}, 'Login'), fLogin),
+    h('label', { class: 'campo' }, h('span', {}, 'Senha'), fSenha),
+    campoCodigo, erro, bt,
+    h('p', { class: 'apagado', style: 'font-size:.82rem;margin-bottom:0' }, 'Esqueceu a senha? Quem tem acesso ao computador do site redefine com ', h('code', {}, 'cms usuario senha <login>'), '.'));
+  mostrar(form);
+  document.getElementById('usuario').replaceChildren();
+  setTimeout(() => fLogin.focus(), 30);
+}
+
+function ajustarMenu() {
+  document.querySelectorAll('.lateral a[data-perm]').forEach(a => { a.hidden = !podeFazer(a.dataset.perm); });
+  const caixa = document.getElementById('usuario');
+  const u = EU.usuario;
+  if (EU.modo === 'usuarios' && u) {
+    caixa.replaceChildren(
+      h('a', { class: 'bt fantasma', href: '#/conta', title: 'Minha conta' }, `${u.nome} · ${EU.papeis[u.papel]?.nome ?? u.papel}`),
+      h('button', { class: 'bt fantasma', onclick: async () => { await api('sair', { method: 'POST' }).catch(() => {}); EU.usuario = null; telaLogin('Você saiu.'); } }, 'Sair'));
+  } else caixa.replaceChildren(h('span', { class: 'apagado', title: 'Sem usuários cadastrados: o acesso é pela chave mostrada no terminal' }, 'uso local'));
+}
+
+const DATA = ms => new Date(ms).toLocaleString('pt-BR');
+
+async function telaUsuarios() {
+  if (!EU.banco) return mostrar(h('h1', {}, 'Usuários'), h('p', { class: 'caixa info' }, 'Usuários precisam do banco de dados embutido do Node 22.13 ou mais novo. Atualize o Node para ativar.'));
+  const { usuarios, papeis } = await api('usuarios');
+  const local = EU.modo === 'local';
+  const fLogin = h('input', { type: 'text', autocomplete: 'off', placeholder: 'ex.: jose' });
+  const fNome = h('input', { type: 'text', placeholder: 'nome exibido (opcional)' });
+  const fSenha = h('input', { type: 'password', autocomplete: 'new-password', placeholder: 'mínimo 10 caracteres' });
+  const fPapel = h('select', { disabled: local }, Object.entries(papeis).map(([k, p]) => h('option', { value: k, selected: k === (local ? 'admin' : 'autor') }, `${p.nome} — ${p.desc}`)));
+  const criar = h('form', { class: 'caixa', onsubmit: async e => {
+    e.preventDefault();
+    try {
+      const r = await api('usuarios', { method: 'POST', body: { login: fLogin.value.trim(), nome: fNome.value.trim(), senha: fSenha.value, papel: local ? 'admin' : fPapel.value } });
+      fSenha.value = '';
+      if (r.entrar) { avisar('Administrador criado. Agora o painel pede login e senha.'); EU = await api('eu'); return telaLogin(); }
+      avisar('Usuário criado: ' + r.usuario.login); telaUsuarios();
+    } catch (e2) { falhou(e2); }
+  } },
+    h('div', { class: 'grade-campos' },
+      h('label', { class: 'campo' }, h('span', {}, 'Login'), fLogin),
+      h('label', { class: 'campo' }, h('span', {}, 'Nome'), fNome),
+      h('label', { class: 'campo' }, h('span', {}, 'Senha inicial'), fSenha),
+      h('label', { class: 'campo' }, h('span', {}, 'Papel'), fPapel)),
+    h('button', { class: 'bt prim', type: 'submit' }, local ? 'Criar administrador e ativar o login' : 'Criar usuário'));
+  const acao = (rota, body, msg) => async () => { try { await api(rota, { method: 'POST', body }); avisar(msg); telaUsuarios(); } catch (e) { falhou(e); } };
+  const linha = u => {
+    const eu = u.login === EU.usuario?.login;
+    const papel = h('select', { disabled: eu, onchange: e => acao('usuarios/papel', { login: u.login, papel: e.target.value }, 'Papel alterado; a pessoa precisa entrar de novo.')() },
+      Object.entries(papeis).map(([k, p]) => h('option', { value: k, selected: k === u.papel }, p.nome)));
+    return h('tr', {},
+      h('td', {}, h('b', {}, u.nome), h('span', { class: 'rel' }, u.login)),
+      h('td', {}, papel),
+      h('td', {}, u.tem2fa ? h('span', { class: 'selo pub' }, '2FA ativa') : h('span', { class: 'selo aviso' }, 'sem 2FA'), ' ', u.bloqueado ? h('span', { class: 'selo erro' }, 'bloqueado') : null),
+      h('td', { class: 'apagado' }, u.ultimo_login ? quando(u.ultimo_login) : 'nunca'),
+      h('td', {}, eu ? h('a', { class: 'bt peq', href: '#/conta' }, 'Minha conta') : h('div', { class: 'barra-acoes', style: 'margin:0' },
+        u.bloqueado ? h('button', { class: 'bt peq', onclick: acao('usuarios/desbloquear', { login: u.login }, 'Desbloqueado.') }, 'Desbloquear') : null,
+        h('button', { class: 'bt peq', onclick: async () => {
+          const f = h('input', { type: 'password', autocomplete: 'new-password' });
+          if (await dialogo('Redefinir senha de ' + u.login, h('label', { class: 'campo' }, h('span', {}, 'Nova senha (mín. 10)'), f), [['Cancelar', false], ['Redefinir', true, 'prim']]))
+            acao('usuarios/senha', { login: u.login, nova: f.value }, 'Senha redefinida; sessões dessa pessoa foram encerradas.')();
+        } }, 'Redefinir senha'),
+        u.tem2fa ? h('button', { class: 'bt peq', onclick: acao('usuarios/2fa-desativar', { login: u.login }, '2FA desativada.') }, 'Tirar 2FA') : null,
+        h('button', { class: 'bt peq perigo', onclick: async () => { if (await confirmar('Remover usuário', `Remover ${u.login}? O histórico de ações dessa pessoa continua no registro.`, 'Remover', 'perigo')) acao('usuarios/remover', { login: u.login }, 'Usuário removido.')(); } }, 'Remover'))));
+  };
+  mostrar(h('h1', {}, 'Usuários'),
+    local ? h('div', { class: 'caixa info' },
+      h('p', { style: 'margin-top:0' }, 'Hoje o painel é usado só neste computador, com a chave mostrada no terminal. Para que outras pessoas editem com segurança, crie usuários: cada um entra com login e senha, tem um papel (o que pode fazer) e tudo fica registrado.'),
+      h('p', { style: 'margin-bottom:0' }, 'Comece pelo administrador. Depois de criado, a chave do terminal deixa de valer e o painel passa a pedir login.')) : null,
+    usuarios.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Usuário', 'Papel', 'Segurança', 'Último acesso', ''].map(t => h('th', {}, t)))), h('tbody', {}, usuarios.map(linha))) : null,
+    h('h2', {}, local ? 'Criar o administrador' : 'Novo usuário'), criar,
+    h('h2', {}, 'Papéis'),
+    h('table', {}, h('tbody', {}, Object.values(papeis).map(p => h('tr', {}, h('td', {}, h('b', {}, p.nome)), h('td', {}, p.desc))))));
+}
+
+async function telaConta() {
+  const u = EU.usuario;
+  if (EU.modo !== 'usuarios') return mostrar(h('h1', {}, 'Minha conta'), h('p', { class: 'caixa info' }, 'No uso local não há conta. Crie usuários em ', h('a', { href: '#/usuarios' }, 'Usuários'), ' para ter senha e verificação em duas etapas.'));
+  const atual = h('input', { type: 'password', autocomplete: 'current-password' });
+  const nova = h('input', { type: 'password', autocomplete: 'new-password' });
+  const senha = h('form', { class: 'caixa', onsubmit: async e => {
+    e.preventDefault();
+    try { await api('conta/senha', { method: 'POST', body: { atual: atual.value, nova: nova.value } }); EU.usuario = null; telaLogin('Senha alterada. Entre com a nova senha.'); }
+    catch (e2) { falhou(e2); }
+  } }, h('div', { class: 'grade-campos' }, h('label', { class: 'campo' }, h('span', {}, 'Senha atual'), atual), h('label', { class: 'campo' }, h('span', {}, 'Nova senha (mín. 10)'), nova)),
+    h('button', { class: 'bt prim', type: 'submit' }, 'Trocar senha'));
+  const area2fa = h('div', { class: 'caixa' });
+  const desenhar2fa = () => {
+    if (u.tem2fa) {
+      const s = h('input', { type: 'password', autocomplete: 'current-password' });
+      area2fa.replaceChildren(h('p', { class: 'ok-campo', style: 'margin-top:0' }, 'Verificação em duas etapas ativa: além da senha, o login pede o código do aplicativo.'),
+        h('label', { class: 'campo' }, h('span', {}, 'Para desativar, confirme a senha'), s),
+        h('button', { class: 'bt perigo', onclick: async () => { try { await api('conta/2fa/desativar', { method: 'POST', body: { senha: s.value } }); u.tem2fa = false; avisar('Desativada.'); desenhar2fa(); } catch (e) { falhou(e); } } }, 'Desativar'));
+      return;
+    }
+    area2fa.replaceChildren(h('p', { style: 'margin-top:0' }, 'Protege a conta mesmo se a senha vazar. Use um aplicativo autenticador (Aegis, 2FAS, Google Authenticator, Microsoft Authenticator…).'),
+      h('button', { class: 'bt prim', onclick: async () => {
+        try {
+          const { segredo, uri } = await api('conta/2fa/iniciar', { method: 'POST', body: {} });
+          const cod = h('input', { type: 'text', inputmode: 'numeric', maxlength: 6, autocomplete: 'one-time-code' });
+          area2fa.replaceChildren(
+            h('p', { style: 'margin-top:0' }, '1. No aplicativo, escolha adicionar conta e "digitar a chave". Chave:'),
+            h('pre', { class: 'diff', style: 'padding:.6rem;font-size:1rem;letter-spacing:.08em' }, segredo.match(/.{1,4}/g).join(' ')),
+            h('p', { class: 'apagado', style: 'font-size:.8rem;word-break:break-all' }, 'Ou use o endereço: ', uri),
+            h('label', { class: 'campo' }, h('span', {}, '2. Digite o código de 6 dígitos que o aplicativo mostra'), cod),
+            h('button', { class: 'bt prim', onclick: async () => { try { await api('conta/2fa/confirmar', { method: 'POST', body: { codigo: cod.value } }); u.tem2fa = true; avisar('Verificação em duas etapas ativada.'); desenhar2fa(); } catch (e) { falhou(e); } } }, 'Confirmar e ativar'));
+          cod.focus();
+        } catch (e) { falhou(e); }
+      } }, 'Ativar verificação em duas etapas'));
+  };
+  desenhar2fa();
+  mostrar(h('h1', {}, 'Minha conta'),
+    h('p', {}, h('b', {}, u.nome), ` (${u.login}) · ${EU.papeis[u.papel]?.nome}: ${EU.papeis[u.papel]?.desc}`),
+    h('h2', {}, 'Senha'), senha, h('h2', {}, 'Verificação em duas etapas'), area2fa);
+}
+
+const NOME_ACAO = { salvar: 'salvou', criar: 'criou', traduzir: 'criou tradução', excluir: 'excluiu', restaurar: 'restaurou', midia: 'enviou mídia', configurar: 'alterou a configuração',
+  login: 'entrou', logout: 'saiu', 'login-falhou': 'login recusado', 'usuario-criado': 'criou usuário', 'usuario-removido': 'removeu usuário', 'papel-alterado': 'mudou papel',
+  'senha-alterada': 'trocou a senha', 'senha-redefinida': 'redefiniu senha', 'usuario-desbloqueado': 'desbloqueou', '2fa-ativado': 'ativou 2FA', '2fa-desativado': 'desativou 2FA',
+  'backup-criado': 'criou backup', 'backup-baixado': 'baixou backup', 'backup-restaurado': 'restaurou backup' };
+
+async function telaRegistro() {
+  const { itens } = await api('registro?limite=500');
+  const busca = h('input', { type: 'search', placeholder: 'Filtrar por usuário, ação ou arquivo…' });
+  const corpo = h('tbody');
+  const desenhar = () => {
+    const t = busca.value.toLowerCase();
+    corpo.replaceChildren(...itens.filter(i => !t || [i.usuario, i.acao, NOME_ACAO[i.acao], i.alvo, i.detalhe].join(' ').toLowerCase().includes(t)).map(i => h('tr', {},
+      h('td', { class: 'apagado', style: 'white-space:nowrap' }, DATA(i.quando)),
+      h('td', {}, i.usuario),
+      h('td', { style: i.acao === 'login-falhou' ? 'color:var(--verm)' : null }, NOME_ACAO[i.acao] ?? i.acao),
+      h('td', {}, h('span', { style: 'font-family:var(--mono);font-size:.82rem' }, i.alvo ?? ''), i.detalhe ? h('span', { class: 'rel' }, i.detalhe) : null),
+      h('td', { class: 'apagado', style: 'font-family:var(--mono);font-size:.75rem', title: 'SHA-256 do conteúdo antes → depois' }, [i.antes, i.depois].map(x => x ? x.slice(0, 8) : '—').join(' → ')))));
+  };
+  busca.addEventListener('input', desenhar);
+  mostrar(h('h1', {}, 'Registro de atividades'),
+    h('p', { class: 'apagado' }, 'Quem fez o quê e quando. A impressão (hash) do conteúdo antes e depois permite conferir que um arquivo não foi alterado por fora.'),
+    h('div', { class: 'barra-acoes' }, h('div', { class: 'filtros' }, busca)),
+    h('table', {}, h('thead', {}, h('tr', {}, ['Quando', 'Usuário', 'Ação', 'Alvo', 'Conteúdo'].map(t => h('th', {}, t)))), corpo));
+  desenhar();
+}
+
+async function iniciar() {
+  try { EU = await api('eu'); } catch (e) { return mostrar(h('p', { class: 'erro-campo' }, e.message)); }
+  if (EU.modo === 'usuarios' && !EU.usuario) return telaLogin();
+  document.body.classList.remove('sem-sessao');
+  ajustarMenu();
+  for (const a of EU.avisos ?? []) avisar(a);
+  await rotear();
+}
+
+window.addEventListener('hashchange', () => { if (EU && (EU.modo !== 'usuarios' || EU.usuario)) rotear(); });
+iniciar();

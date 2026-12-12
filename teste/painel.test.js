@@ -194,3 +194,78 @@ test('painel: envio com conteúdo diferente da extensão é recusado; cabeçalho
   await req('/_painel/api/midia?nome=d.svg', { method: 'POST', raw: '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>' });
   assert.match((await req('/midia/d.svg')).headers.get('content-security-policy'), /^sandbox/);
 });
+
+// ---------- modo com usuários (precisa de node:sqlite) ----------
+import { bancoDisponivel } from '../src/dados/banco.js';
+import { codigoTotp } from '../src/dados/seguranca.js';
+
+test('painel com usuários: primeiro admin, login, papéis, autor só com rascunhos, auditoria e backups', { skip: !bancoDisponivel() && 'sem node:sqlite' }, async () => {
+  const site = join(mkdtempSync(join(tmpdir(), 'cms-usuarios-')), 'site');
+  cpSync(EXEMPLO, site, { recursive: true });
+  const Q = await iniciarPainel(site, { porta: 0, backupAuto: false });
+  try {
+    const r = (rota, { method = 'GET', body, cookie } = {}) => fetch(Q.endereco + rota, { method, redirect: 'manual',
+      headers: { ...(cookie ? { cookie } : {}), ...(method !== 'GET' ? { 'x-cms': '1' } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined });
+    const chave = `cms_painel=${Q.token}`;
+    assert.equal((await (await r('/_painel/api/eu', { cookie: chave })).json()).modo, 'local');
+    // no modo local, só dá para criar o primeiro administrador
+    assert.equal((await r('/_painel/api/usuarios', { method: 'POST', cookie: chave, body: { login: 'ana', senha: 'senha da ana 123', papel: 'editor' } })).status, 400);
+    assert.equal((await r('/_painel/api/usuarios', { method: 'POST', cookie: chave, body: { login: 'ana', senha: 'senha da ana 123', papel: 'admin' } })).status, 201);
+    // a chave local deixou de valer
+    assert.equal((await r('/_painel/api/estado', { cookie: chave })).status, 401);
+    const eu = await (await r('/_painel/api/eu')).json();
+    assert.equal(eu.modo, 'usuarios'); assert.equal(eu.usuario, null);
+    assert.equal((await r('/_painel/')).status, 200, 'a tela de login abre sem sessão');
+    assert.equal((await r('/notas/primeira/')).status, 401, 'o site com rascunhos não abre sem sessão');
+
+    const entrar = async (login, senha, codigo) => {
+      const x = await r('/_painel/api/entrar', { method: 'POST', body: { login, senha, codigo } });
+      return { status: x.status, json: await x.json(), cookie: (x.headers.get('set-cookie') ?? '').split(';')[0] };
+    };
+    assert.equal((await entrar('ana', 'senha errada!!')).status, 401);
+    const ana = (await entrar('ana', 'senha da ana 123')).cookie;
+    assert.match(ana, /^cms_sessao=[0-9a-f]{64}$/);
+    assert.equal((await r('/_painel/api/usuarios', { method: 'POST', cookie: ana, body: { login: 'beto', senha: 'senha do beto 123', papel: 'autor' } })).status, 201);
+    const beto = (await entrar('beto', 'senha do beto 123')).cookie;
+
+    // autor: não vê configuração nem usuários, não exclui, não publica
+    assert.equal((await r('/_painel/api/config', { cookie: beto })).status, 403);
+    assert.equal((await r('/_painel/api/usuarios', { cookie: beto })).status, 403);
+    assert.equal((await r('/_painel/api/excluir', { method: 'POST', cookie: beto, body: { rel: 'index.md' } })).status, 403);
+    const idx = await (await r('/_painel/api/arquivo?rel=index.md', { cookie: beto })).json();
+    assert.equal((await r('/_painel/api/arquivo', { method: 'PUT', cookie: beto, body: { rel: 'index.md', src: idx.src + 'x', versao: idx.versao } })).status, 403);
+    const novo = await (await r('/_painel/api/novo', { method: 'POST', cookie: beto, body: { tipo: 'pagina', titulo: 'Do Beto' } })).json();
+    const a = await (await r('/_painel/api/arquivo?rel=' + novo.rel, { cookie: beto })).json();
+    assert.match(a.src, /rascunho: true/, 'página criada por autor nasce como rascunho');
+    assert.equal((await r('/_painel/api/arquivo', { method: 'PUT', cookie: beto, body: { rel: novo.rel, src: a.src + '\ntexto\n', versao: a.versao } })).status, 200);
+    const a2 = await (await r('/_painel/api/arquivo?rel=' + novo.rel, { cookie: beto })).json();
+    assert.equal((await r('/_painel/api/arquivo', { method: 'PUT', cookie: beto, body: { rel: novo.rel, src: a2.src.replace('rascunho: true\n', ''), versao: a2.versao } })).status, 403, 'autor não publica');
+
+    // auditoria registra quem fez o quê
+    const reg = await (await r('/_painel/api/registro', { cookie: ana })).json();
+    assert.ok(reg.itens.some(i => i.usuario === 'beto' && i.acao === 'criar' && i.alvo === 'conteudo/' + novo.rel));
+    assert.ok(reg.itens.some(i => i.acao === 'login-falhou'));
+    assert.equal((await r('/_painel/api/registro', { cookie: beto })).status, 403);
+
+    // 2FA da própria conta
+    const { segredo } = await (await r('/_painel/api/conta/2fa/iniciar', { method: 'POST', cookie: ana, body: {} })).json();
+    const passo = Math.floor(Date.now() / 30000);
+    assert.equal((await r('/_painel/api/conta/2fa/confirmar', { method: 'POST', cookie: ana, body: { codigo: codigoTotp(segredo, passo) } })).status, 200);
+    const sem = await entrar('ana', 'senha da ana 123');
+    assert.equal(sem.json.precisa2fa, true); assert.equal(sem.cookie, '');
+    assert.ok((await entrar('ana', 'senha da ana 123', codigoTotp(segredo, passo + 1))).cookie.startsWith('cms_sessao='));
+
+    // backups pelo painel: criar, listar, verificar
+    const b = await (await r('/_painel/api/backups', { method: 'POST', cookie: ana, body: {} })).json();
+    const lista = await (await r('/_painel/api/backups', { cookie: ana })).json();
+    assert.ok(lista.backups.some(x => x.nome === b.nome));
+    const v = await (await r('/_painel/api/backups/verificar', { method: 'POST', cookie: ana, body: { nome: b.nome } })).json();
+    assert.ok(v.ok);
+    assert.equal((await r('/_painel/api/backups/verificar', { method: 'POST', cookie: ana, body: { nome: '../site.yaml' } })).status, 400);
+
+    // sair encerra a sessão
+    await r('/_painel/api/sair', { method: 'POST', cookie: beto });
+    assert.equal((await r('/_painel/api/estado', { cookie: beto })).status, 401);
+  } finally { Q.server.close(); }
+});

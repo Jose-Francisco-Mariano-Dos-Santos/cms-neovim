@@ -34,7 +34,7 @@ node bin/cms.mjs build exemplo         # gera exemplo/_site
 python3 -m http.server -d exemplo/_site 8000
 node bin/cms.mjs previa <pasta>        # prévia local, com rascunhos, em previa/
 node bin/cms.mjs painel <pasta>        # painel de administração no navegador
-npm test                               # 44 testes
+npm test                               # 52 testes
 ```
 
 ### Painel de administração
@@ -66,6 +66,53 @@ cabeçalho próprio em toda escrita, envia política de segurança de conteúdo 
 `Referrer-Policy: no-referrer`, restringe caminhos e tipos de arquivo à pasta do site, confere a
 assinatura real de cada arquivo enviado e abre SVG isolado (`sandbox`).
 
+### Usuários, banco de dados e backups
+
+Com o Node 22.13 ou mais novo, o painel usa o SQLite embutido no próprio Node (`node:sqlite`,
+sem dependência) em `<site>/.cms/cms.db`. Os arquivos `.md`/`.yaml` continuam sendo a fonte da
+verdade: o banco guarda usuários, sessões, o registro de auditoria e um espelho do conteúdo, que
+pode ser exportado de volta para arquivos sem perda. No Node 20 o painel funciona sem banco.
+
+- **Usuários e papéis:** sem usuários, o acesso é pela chave do terminal (uso local). Ao criar o
+  primeiro administrador (tela *Usuários* ou `cms usuario criar <login> --papel=admin`), a chave
+  deixa de valer e o painel passa a pedir login. Os papéis são:
+  - *administrador*: tudo;
+  - *editor*: publica e exclui;
+  - *autor*: só cria e edita os próprios rascunhos.
+
+  O servidor confere a permissão em cada rota.
+- **Senhas e sessões:**
+  - senha com `scrypt`, mínimo de 10 caracteres;
+  - bloqueio progressivo após 5 tentativas erradas, além de um limite de tentativas por endereço;
+  - verificação em duas etapas (TOTP, compatível com Aegis, 2FAS e Google Authenticator), que não aceita o mesmo código duas vezes;
+  - sessões expiram após 2 h sem uso ou 12 h no total;
+  - o banco guarda só o hash do token;
+  - mudar a senha ou o papel encerra as sessões abertas.
+- **Registro de auditoria:** quem fez o quê e quando, com o SHA-256 do conteúdo antes e depois (tela *Registro*, só administradores).
+- **Backups:**
+  - automáticos, um por dia, ao abrir o painel;
+  - rotação: 7 diários e 1 por semana durante 4 semanas;
+  - manifesto com o SHA-256 de cada arquivo e cópia consistente do banco;
+  - cifra AES-256-GCM opcional, ativada com a variável `CMS_BACKUP_SENHA`;
+  - a restauração vai sempre para uma pasta nova.
+- **Retenção:** configurável em `site.yaml`, com o padrão abaixo:
+  ```yaml
+  painel:
+    versoes: 30
+    lixeira_dias: 30
+    backups_diarios: 7
+    backups_semanais: 4
+  ```
+
+```
+cms usuario criar|listar|remover|papel|senha|desbloquear|sem-2fa ...
+cms db info|importar|exportar <pasta-nova>|verificar
+cms backup criar|listar|verificar <arquivo>|restaurar <arquivo> <pasta-nova>|rotacionar
+```
+
+A pasta `.cms/` tem hashes de senha e backups: ela, `.historico/` e `.lixeira/` devem ficar no
+`.gitignore` do site.
+
 Para um site próprio, copie a pasta `exemplo/` (que contém `site.yaml` e `conteudo/`) e rode
 `node bin/cms.mjs build <pasta-do-site>`. Para publicar no GitHub Pages a cada commit, copie
 [`modelos/publicar.yml`](modelos/publicar.yml) para `.github/workflows/` do repositório do site
@@ -83,8 +130,9 @@ O código é dividido em camadas; cada uma só depende das que estão acima dela
 | `src/nucleo/` | núcleo (puro) | `yaml.js`, `realce.js` (realce de sintaxe), `tipos.js` (esquema e validação das páginas), `render.js` (markdown → HTML), `frontmatter.js` (cabeçalho ↔ formulário). Sem acesso a disco: roda no Node e no navegador; um teste impede imports de fora |
 | `src/io/` | entrada | `site.js`: lê a pasta do site e resolve links, mídia, dados e gravações |
 | `src/build/` | aplicação | `build.js` (geração do site), `pagina.js` (moldura: abas, idioma, statusline) |
+| `src/dados/` | dados | `banco.js` (SQLite opcional e migrações), `seguranca.js` (scrypt, TOTP, SHA-256, AES-GCM), `contas.js` (usuários, papéis, sessões, auditoria), `espelho.js` (arquivos ↔ banco), `backup.js` (tar.gz, manifesto, rotação, restauração) |
 | `src/painel/` | interface | `servidor.js` (servidor local do painel e API) e `ui/` (página, estilo e script do painel) |
-| `bin/` | interface | `cms.mjs`: linha de comando (`build`, `previa`, `painel`) |
+| `bin/` | interface | `cms.mjs`: linha de comando (`build`, `previa`, `painel`, `usuario`, `db`, `backup`) |
 | `tema/` | recursos | `everblush.css`, `moldura.css`, `nav.js` (navegação) e a fonte JetBrains Mono (licença OFL) |
 | `exemplo/` | — | site mínimo de demonstração |
 | `modelos/` | — | workflow do GitHub Actions para publicar um site |
@@ -99,7 +147,8 @@ O código é dividido em camadas; cada uma só depende das que estão acima dela
 - [ ] busca visual sobre `busca.json` (telescope), árvore de arquivos e linha de comando `:`
 - [x] painel de administração local (`cms painel`)
 - [x] histórico de versões, recuperação de texto não salvo, lixeira e backup
-- [ ] banco de dados opcional (SQLite embutido no Node), usuários com papéis e 2FA, auditoria e backups automáticos
+- [x] banco de dados opcional (SQLite embutido no Node), usuários com papéis e 2FA, auditoria e backups automáticos cifrados
+- [ ] adaptadores para PostgreSQL/MySQL e proteção de dados de formulários (LGPD)
 - [ ] painel hospedado, salvando por commit na API do GitHub
 - [ ] temas selecionáveis
 

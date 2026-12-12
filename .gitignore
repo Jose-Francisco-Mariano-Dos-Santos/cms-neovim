@@ -15,3 +15,8 @@ graphify-out/
 .obsidian/
 .vscode/
 .idea/
+
+# --- dados locais do painel quando usado no exemplo (banco com hashes de senha, backups, versões)
+.cms/
+.historico/
+.lixeira/
