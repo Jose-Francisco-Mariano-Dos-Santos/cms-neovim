@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painel · cms-neovim</title>
+<link rel="stylesheet" href="/_painel/ui/painel.css">
+<script type="module" src="/_painel/ui/painel.js"></script>
+</head>
+<body>
+<header class="topo">
+  <span class="marca">cms-neovim</span>
+  <span class="site" id="nome-site"></span>
+  <span class="sp"></span>
+  <a class="bt fantasma" href="/" target="_blank" rel="noopener">Ver site ↗</a>
+</header>
+<div class="corpo">
+  <nav class="lateral" aria-label="seções do painel">
+    <a href="#/" data-secao="">Painel</a>
+    <a href="#/paginas" data-secao="paginas">Páginas</a>
+    <a href="#/midia" data-secao="midia">Mídia</a>
+    <a href="#/dados" data-secao="dados">Dados</a>
+    <a href="#/config" data-secao="config">Configuração</a>
+    <a href="#/gerar" data-secao="gerar">Gerar site</a>
+    <a href="#/ajuda" data-secao="ajuda">Ajuda</a>
+  </nav>
+  <main id="app" tabindex="-1"><p class="apagado">carregando…</p></main>
+</div>
+<div id="avisos" aria-live="polite"></div>
+<dialog id="dialogo"></dialog>
+<noscript>O painel precisa de JavaScript. Os arquivos continuam editáveis à mão na pasta do site.</noscript>
+</body>
+</html>

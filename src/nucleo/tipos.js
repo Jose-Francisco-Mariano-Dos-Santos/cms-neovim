@@ -1,4 +1,4 @@
-// Formatos de página: campos do frontmatter, validação (vira diagnóstico) e modelo para o :new do /admin.
+// Formatos de página: campos do frontmatter (o painel gera o formulário a partir daqui), validação e modelo de página nova.
 // Tipos de campo: texto, lista, data (AAAA-MM-DD ou AAAA-MM), bool, numero, url, opcao.
 
 const comuns = {
@@ -9,7 +9,7 @@ const comuns = {
   aliases:    { tipo: 'lista', desc: 'outros nomes para [[links]] (como no Obsidian)' },
   data:       { tipo: 'data', desc: 'data de criação/publicação' },
   atualizado: { tipo: 'data', desc: 'preenchido pelo git se faltar' },
-  rascunho:   { tipo: 'bool', desc: 'true = só aparece no /admin' },
+  rascunho:   { tipo: 'bool', desc: 'fica só no painel e na prévia; não vai para o site publicado' },
   ordem:      { tipo: 'numero', desc: 'posição em listagens e menus (menor primeiro)' },
   menu:       { tipo: 'bool', desc: 'aparece na barra de abas do site' },
   capa:       { tipo: 'texto', desc: 'imagem usada nos cartões de prévia' },

@@ -7,6 +7,7 @@
     "test": "node --test",
     "build": "node bin/cms.mjs build",
     "previa": "node bin/cms.mjs previa",
+    "painel": "node bin/cms.mjs painel",
     "exemplo": "node bin/cms.mjs build exemplo && python3 -m http.server -d exemplo/_site 8000"
   },
   "engines": {

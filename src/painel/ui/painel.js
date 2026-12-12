@@ -1,0 +1,563 @@
+// Interface do painel. Sem framework: DOM montado com h() (nunca innerHTML com dados do usuário).
+// O cabeçalho/corpo dos .md é tratado com o mesmo núcleo do motor (frontmatter.js, yaml.js).
+import { separar, juntar } from '/_painel/nucleo/frontmatter.js';
+import { parseYAML } from '/_painel/nucleo/yaml.js';
+
+const $app = document.getElementById('app');
+const mostrar = (...els) => $app.replaceChildren(...els.filter(Boolean));
+let E = null;          // estado do site (GET /estado)
+let sair = null;       // função de limpeza da tela atual
+let guardaSujo = null; // () => true se há alterações não salvas
+
+// ---------- utilidades ----------
+function h(tag, attrs = {}, ...filhos) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs ?? {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'class') el.className = v;
+    else if (k === 'value') el.value = v;
+    else if (k === 'checked' || k === 'disabled' || k === 'selected') el[k] = !!v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const f of filhos.flat(Infinity)) if (f != null && f !== false) el.append(f instanceof Node ? f : String(f));
+  return el;
+}
+
+async function api(rota, { method = 'GET', body, raw } = {}) {
+  const opt = { method, headers: {} };
+  if (method !== 'GET') opt.headers['X-CMS'] = '1';
+  if (body !== undefined) { opt.headers['content-type'] = 'application/json'; opt.body = JSON.stringify(body); }
+  if (raw) opt.body = raw;
+  const r = await fetch('/_painel/api/' + rota, opt);
+  const j = await r.json().catch(() => ({ erro: 'resposta inválida do servidor' }));
+  if (!r.ok) throw Object.assign(new Error(j.erro || r.statusText), { cod: r.status });
+  return j;
+}
+
+function avisar(msg, erro = false) {
+  const el = h('div', { class: 'aviso' + (erro ? ' erro' : ''), role: erro ? 'alert' : 'status' }, msg);
+  document.getElementById('avisos').append(el);
+  setTimeout(() => el.remove(), erro ? 8000 : 3500);
+}
+const falhou = e => avisar(e.message, true);
+
+function dialogo(titulo, conteudo, botoes) {
+  const d = document.getElementById('dialogo');
+  return new Promise(ok => {
+    d.replaceChildren(h('h2', {}, titulo), conteudo,
+      h('div', { class: 'botoes' }, botoes.map(([rotulo, valor, cls]) =>
+        h('button', { class: 'bt ' + (cls ?? ''), type: 'button', onclick: () => { d.close(); ok(valor); } }, rotulo))));
+    d.onclose = () => ok(null);
+    d.showModal();
+  });
+}
+const confirmar = (titulo, texto, sim = 'Confirmar', cls = 'prim') =>
+  dialogo(titulo, h('p', {}, texto), [['Cancelar', false], [sim, true, cls]]);
+
+const tam = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(0) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+const quando = ms => {
+  const d = (Date.now() - ms) / 1000;
+  if (d < 60) return 'agora'; if (d < 3600) return `há ${Math.floor(d / 60)} min`;
+  if (d < 86400) return `há ${Math.floor(d / 3600)} h`; return new Date(ms).toLocaleDateString('pt-BR');
+};
+const NOME_TIPO = { pagina: 'Página', projeto: 'Projeto', nota: 'Nota' };
+const rotuloCampo = k => ({ titulo: 'Título', resumo: 'Resumo', stack: 'Tecnologias (stack)', status: 'Situação do projeto', repo: 'Repositório',
+  demo: 'Demonstração', periodo: 'Período', destaque: 'Destaque', gravacao: 'Gravação de terminal', tags: 'Etiquetas (tags)', aliases: 'Outros nomes (aliases)',
+  data: 'Data', atualizado: 'Atualizado em', rascunho: 'Rascunho (não publicar)', ordem: 'Ordem', menu: 'Aparece no menu', capa: 'Imagem de capa',
+  serie: 'Série', tipo: 'Tipo' }[k] ?? k);
+
+async function recarregarEstado() {
+  E = await api('estado');
+  document.getElementById('nome-site').textContent = E.nome;
+  return E;
+}
+
+// ---------- roteador ----------
+const ROTAS = { '': telaInicio, paginas: telaPaginas, editar: telaEditor, midia: telaMidia, dados: telaDados, config: telaConfig, gerar: telaGerar, ajuda: telaAjuda };
+let hashAtual = location.hash;
+
+async function rotear() {
+  if (guardaSujo?.() && !(await confirmar('Alterações não salvas', 'Sair desta tela e perder as alterações?', 'Sair sem salvar', 'perigo'))) {
+    history.replaceState(null, '', hashAtual);
+    return;
+  }
+  hashAtual = location.hash;
+  sair?.(); sair = null; guardaSujo = null;
+  const [secao, qs] = location.hash.replace(/^#\/?/, '').split('?');
+  const q = new URLSearchParams(qs ?? '');
+  document.querySelectorAll('.lateral a').forEach(a => a.classList.toggle('at', a.dataset.secao === (secao === 'editar' ? 'paginas' : secao)));
+  mostrar(h('p', { class: 'apagado' }, 'carregando…'));
+  try { await (ROTAS[secao] ?? telaInicio)(q); } catch (e) { mostrar(h('p', { class: 'erro-campo' }, e.message)); }
+  $app.focus({ preventScroll: true });
+}
+const ir = hash => { location.hash = hash; };
+
+// ---------- painel inicial ----------
+async function telaInicio() {
+  await recarregarEstado();
+  const ps = E.paginas;
+  const problemas = ps.filter(p => p.erros || p.avisos);
+  const recentes = [...ps].sort((a, b) => b.modificado - a.modificado).slice(0, 6);
+  mostrar(
+    h('h1', {}, 'Painel'),
+    h('div', { class: 'cartoes' },
+      cartao(ps.filter(p => p.lang === 'pt').length, 'páginas em português'),
+      cartao(ps.filter(p => p.lang === 'en').length, 'páginas em inglês'),
+      cartao(new Set(ps.filter(p => p.tipo === 'projeto').map(p => p.caminho)).size, 'projetos'),
+      cartao(ps.filter(p => p.rascunho).length, 'rascunhos'),
+      cartao(E.midia.length, 'arquivos de mídia'),
+      cartao(problemas.reduce((n, p) => n + p.erros, 0), 'erros a corrigir')),
+    h('h2', {}, 'Ações rápidas'),
+    h('div', { class: 'barra-acoes' },
+      h('button', { class: 'bt prim', onclick: () => novaPagina('pagina') }, '+ Nova página'),
+      h('button', { class: 'bt prim', onclick: () => novaPagina('projeto') }, '+ Novo projeto'),
+      h('button', { class: 'bt', onclick: () => novaPagina('nota') }, '+ Nova nota'),
+      h('a', { class: 'bt', href: '#/midia' }, 'Enviar arquivo'),
+      h('a', { class: 'bt', href: '#/gerar' }, 'Gerar site')),
+    h('div', { class: 'duas' },
+      h('div', {},
+        h('h2', {}, 'Precisam de atenção'),
+        problemas.length ? h('ul', { class: 'diags caixa' }, problemas.flatMap(p => p.diagnosticos.map(d =>
+          h('li', { class: d.sev, onclick: () => ir(`#/editar?rel=${encodeURIComponent(p.rel)}&linha=${d.line}`) }, `${p.rel}:${d.line}  ${d.msg}`))))
+          : h('p', { class: 'caixa ok-campo' }, 'Nenhum erro ou aviso nas páginas.')),
+      h('div', {},
+        h('h2', {}, 'Alterados recentemente'),
+        h('table', {}, h('tbody', {}, recentes.map(p => h('tr', {},
+          h('td', {}, h('a', { class: 'tit', href: `#/editar?rel=${encodeURIComponent(p.rel)}` }, p.titulo), h('span', { class: 'rel' }, p.rel)),
+          h('td', { class: 'apagado' }, quando(p.modificado)))))))),
+    h('h2', {}, 'Editar sem o painel'),
+    h('div', { class: 'caixa info' },
+      h('p', { style: 'margin-top:0' }, 'O painel não usa banco de dados: tudo fica em arquivos de texto na pasta ', h('code', {}, E.pasta + '/conteudo'), '.'),
+      h('p', { style: 'margin-bottom:0' }, 'Você pode abrir esses arquivos no Neovim, no Obsidian ou em qualquer editor a qualquer momento. O painel sempre lê o que está no disco, e avisa se um arquivo aberto aqui for alterado por fora antes de salvar.')),
+  );
+}
+const cartao = (n, r) => h('div', { class: 'cartao' }, h('div', { class: 'n' }, String(n)), h('div', { class: 'r' }, r));
+
+// ---------- nova página ----------
+async function novaPagina(tipo = 'pagina') {
+  if (!E) await recarregarEstado();
+  const fTipo = h('select', {}, Object.entries(E.tipos).map(([k, t]) => h('option', { value: k, selected: k === tipo }, `${NOME_TIPO[k] ?? k} — ${t.desc}`)));
+  const fTitulo = h('input', { type: 'text', required: true, placeholder: 'ex.: Calculadora de matrizes' });
+  const pastaPadrao = { projeto: 'projetos', nota: 'notas' };
+  const fPasta = h('select', {}, h('option', { value: '' }, '(pasta principal)'), E.pastas.filter(Boolean).map(p => h('option', { value: p }, p + '/')), h('option', { value: '*' }, 'nova pasta…'));
+  const fNovaPasta = h('input', { type: 'text', placeholder: 'nome-da-pasta', hidden: true });
+  const fLang = h('select', {}, h('option', { value: 'pt' }, 'Português'), (E.idiomas.includes('en') ? h('option', { value: 'en' }, 'Inglês') : null));
+  const ajustarPasta = () => { const v = pastaPadrao[fTipo.value]; if (v && E.pastas.includes(v)) fPasta.value = v; };
+  fTipo.onchange = ajustarPasta; ajustarPasta();
+  fPasta.onchange = () => { fNovaPasta.hidden = fPasta.value !== '*'; };
+  const corpo = h('div', {},
+    h('label', { class: 'campo' }, h('span', {}, 'Tipo'), fTipo),
+    h('label', { class: 'campo' }, h('span', {}, 'Título'), fTitulo),
+    h('label', { class: 'campo' }, h('span', {}, 'Pasta'), fPasta, fNovaPasta, h('small', {}, 'A pasta vira parte do endereço: projetos/x → /projetos/x/')),
+    h('label', { class: 'campo' }, h('span', {}, 'Idioma'), fLang));
+  setTimeout(() => fTitulo.focus(), 50);
+  if (!(await dialogo('Novo conteúdo', corpo, [['Cancelar', false], ['Criar e editar', true, 'prim']]))) return;
+  const pasta = fPasta.value === '*' ? fNovaPasta.value.trim().replace(/^\/+|\/+$/g, '') : fPasta.value;
+  try {
+    const r = await api('novo', { method: 'POST', body: { tipo: fTipo.value, titulo: fTitulo.value.trim(), pasta, lang: fLang.value } });
+    avisar(`Criado: ${r.rel}`);
+    ir(`#/editar?rel=${encodeURIComponent(r.rel)}`);
+  } catch (e) { falhou(e); }
+}
+
+// ---------- lista de páginas ----------
+async function telaPaginas(q) {
+  await recarregarEstado();
+  const busca = h('input', { type: 'search', placeholder: 'Buscar por título ou arquivo…', value: q.get('q') ?? '' });
+  const fTipo = h('select', {}, h('option', { value: '' }, 'Todos os tipos'), Object.keys(E.tipos).map(k => h('option', { value: k }, NOME_TIPO[k] ?? k)));
+  const fLang = h('select', {}, h('option', { value: '' }, 'Todos os idiomas'), E.idiomas.map(l => h('option', { value: l }, l === 'en' ? 'Inglês' : 'Português')));
+  const fSit = h('select', {}, h('option', { value: '' }, 'Publicadas e rascunhos'), h('option', { value: 'pub' }, 'Só publicadas'), h('option', { value: 'ras' }, 'Só rascunhos'));
+  const corpoTab = h('tbody');
+  const tem = new Set(E.paginas.map(p => p.rel));
+
+  function desenhar() {
+    const t = busca.value.toLowerCase();
+    const ps = E.paginas.filter(p => (!t || p.titulo.toLowerCase().includes(t) || p.rel.includes(t))
+      && (!fTipo.value || p.tipo === fTipo.value) && (!fLang.value || p.lang === fLang.value)
+      && (!fSit.value || (fSit.value === 'ras') === p.rascunho))
+      .sort((a, b) => a.caminho.localeCompare(b.caminho) || (a.lang !== 'pt') - (b.lang !== 'pt'));
+    corpoTab.replaceChildren(...ps.map(linha));
+    if (!ps.length) corpoTab.append(h('tr', {}, h('td', { colspan: 7, class: 'apagado' }, 'Nada encontrado.')));
+  }
+
+  function linha(p) {
+    const editar = `#/editar?rel=${encodeURIComponent(p.rel)}`;
+    const relEn = p.rel.replace(/\.md$/, '.en.md');
+    const traducao = p.lang === 'pt' && E.idiomas.includes('en') && !tem.has(relEn)
+      ? h('button', { class: 'bt peq', title: 'Criar a versão em inglês (copia o texto atual para traduzir)', onclick: () => traduzir(p.rel) }, '+ inglês') : null;
+    return h('tr', {},
+      h('td', {}, h('button', { class: 'selo ' + (p.rascunho ? 'ras' : 'pub'), title: 'Clique para alternar', onclick: () => alternarRascunho(p) }, p.rascunho ? 'Rascunho' : 'Publicada')),
+      h('td', {}, h('a', { class: 'tit', href: editar }, p.titulo), h('span', { class: 'rel' }, p.rel)),
+      h('td', {}, NOME_TIPO[p.tipo] ?? p.tipo, p.status ? h('span', { class: 'rel' }, p.status) : null),
+      h('td', {}, p.lang.toUpperCase(), ' ', traducao),
+      h('td', {}, p.erros ? h('span', { class: 'selo erro' }, `${p.erros} erro(s)`) : null, ' ', p.avisos ? h('span', { class: 'selo aviso' }, `${p.avisos} aviso(s)`) : null),
+      h('td', { class: 'apagado' }, quando(p.modificado)),
+      h('td', {}, h('div', { class: 'barra-acoes', style: 'margin:0;flex-wrap:nowrap' },
+        h('a', { class: 'bt peq', href: editar }, 'Editar'),
+        h('a', { class: 'bt peq', href: p.url, target: '_blank', rel: 'noopener' }, 'Ver'),
+        h('button', { class: 'bt peq perigo', onclick: () => excluir(p.rel, p.titulo) }, 'Excluir'))));
+  }
+
+  async function traduzir(rel) {
+    try { const r = await api('traduzir', { method: 'POST', body: { rel } }); avisar('Versão em inglês criada; traduza o texto.'); ir(`#/editar?rel=${encodeURIComponent(r.rel)}`); }
+    catch (e) { falhou(e); }
+  }
+  async function excluir(rel, titulo) {
+    if (!(await confirmar('Excluir', `Mover "${titulo}" (${rel}) para a lixeira? O arquivo vai para a pasta .lixeira do site e pode ser recuperado de lá.`, 'Mover para a lixeira', 'perigo'))) return;
+    try { await api('excluir', { method: 'POST', body: { rel } }); avisar('Movido para a lixeira.'); await telaPaginas(q); } catch (e) { falhou(e); }
+  }
+  async function alternarRascunho(p) {
+    try {
+      const a = await api('arquivo?rel=' + encodeURIComponent(p.rel));
+      const s = separar(a.src);
+      if (!s.editavel) return avisar('Este cabeçalho tem formatação avançada; altere "rascunho" pelo editor (aba Código-fonte).', true);
+      const meta = { ...s.meta, rascunho: !p.rascunho || undefined };
+      await api('arquivo', { method: 'PUT', body: { rel: p.rel, versao: a.versao, src: s.tem || meta.rascunho ? juntar({ meta, corpo: s.corpo, espaco: s.tem ? s.espaco : true }) : s.corpo } });
+      avisar(p.rascunho ? 'Página publicada (aparece no próximo build).' : 'Página marcada como rascunho.');
+      await telaPaginas(q);
+    } catch (e) { falhou(e); }
+  }
+
+  for (const el of [busca, fTipo, fLang, fSit]) el.addEventListener('input', desenhar);
+  mostrar(
+    h('h1', {}, 'Páginas'),
+    h('div', { class: 'barra-acoes' }, h('button', { class: 'bt prim', onclick: () => novaPagina() }, '+ Novo'), h('span', { class: 'sp' }), h('div', { class: 'filtros' }, busca, fTipo, fLang, fSit)),
+    h('table', {}, h('thead', {}, h('tr', {}, ['Situação', 'Título', 'Tipo', 'Idioma', 'Problemas', 'Alterada', ''].map(t => h('th', {}, t)))), corpoTab));
+  desenhar();
+}
+
+// ---------- editor ----------
+async function telaEditor(q) {
+  const rel = q.get('rel');
+  if (!E) await recarregarEstado();
+  const a = await api('arquivo?rel=' + encodeURIComponent(rel));
+  const pag = E.paginas.find(p => p.rel === rel);
+  const st = { versao: a.versao, modo: 'conteudo', metaMudou: false, sujo: false, ...separar(a.src) };
+  let ordemOriginal = Object.keys(st.meta);
+
+  const campos = () => E.tipos[st.meta.tipo ?? 'pagina']?.campos ?? E.tipos.pagina.campos;
+  const fonte = () => {
+    if (st.modo === 'codigo') return taCodigo.value;
+    if (st.metaMudou && st.editavel) return juntar({ meta: st.meta, corpo: st.corpo, espaco: st.tem ? st.espaco : true, ordem: [...ordemOriginal, ...Object.keys(campos())] });
+    return st.tem ? juntar({ bruto: st.bruto, corpo: st.corpo, espaco: st.espaco }) : st.corpo;
+  };
+  const marcarSujo = () => { st.sujo = true; estadoEl.textContent = '● alterações não salvas'; estadoEl.className = 'sujo'; agendarPrevia(); };
+  guardaSujo = () => st.sujo;
+
+  // título (campo grande, como em painéis de CMS)
+  const fTitulo = h('input', { type: 'text', class: 'ed-titulo', value: st.meta.titulo ?? '', placeholder: 'Título', disabled: !st.editavel,
+    oninput: () => { st.meta.titulo = fTitulo.value; st.metaMudou = true; marcarSujo(); } });
+
+  // aba conteúdo
+  const taCorpo = h('textarea', { class: 'codigo ed-texto quebra', spellcheck: 'true', lang: rel.endsWith('.en.md') ? 'en' : 'pt-BR',
+    oninput: () => { st.corpo = taCorpo.value; marcarSujo(); } });
+  taCorpo.value = st.corpo;
+  const envolver = (antes, depois = antes, exemplo = 'texto') => () => {
+    const { selectionStart: i, selectionEnd: f, value: v } = taCorpo;
+    const sel = v.slice(i, f) || exemplo;
+    taCorpo.setRangeText(antes + sel + depois, i, f, 'end');
+    taCorpo.selectionStart = i + antes.length; taCorpo.selectionEnd = i + antes.length + sel.length;
+    taCorpo.focus(); taCorpo.dispatchEvent(new Event('input'));
+  };
+  const inicioLinha = prefixo => () => {
+    const { selectionStart: i, value: v } = taCorpo;
+    const ini = v.lastIndexOf('\n', i - 1) + 1;
+    taCorpo.setRangeText(prefixo, ini, ini, 'end'); taCorpo.focus(); taCorpo.dispatchEvent(new Event('input'));
+  };
+  const inserir = t => { taCorpo.setRangeText(t, taCorpo.selectionStart, taCorpo.selectionEnd, 'end'); taCorpo.focus(); taCorpo.dispatchEvent(new Event('input')); };
+  const ferr = h('div', { class: 'ferr' },
+    h('button', { class: 'bt', title: 'Negrito', onclick: envolver('**') }, h('b', {}, 'N')),
+    h('button', { class: 'bt', title: 'Itálico', onclick: envolver('*') }, h('i', {}, 'I')),
+    h('button', { class: 'bt', title: 'Título de seção', onclick: inicioLinha('## ') }, 'Título'),
+    h('button', { class: 'bt', title: 'Subtítulo', onclick: inicioLinha('### ') }, 'Subtítulo'),
+    h('button', { class: 'bt', title: 'Item de lista', onclick: inicioLinha('- ') }, '• Lista'),
+    h('button', { class: 'bt', title: 'Link para outro site', onclick: envolver('[', '](https://)', 'texto do link') }, 'Link'),
+    h('button', { class: 'bt', title: 'Link para outra página do site', onclick: escolherPagina }, 'Link interno'),
+    h('button', { class: 'bt', title: 'Código', onclick: envolver('`') }, '</>'),
+    h('button', { class: 'bt', title: 'Caixa de destaque', onclick: () => inserir('\n> [!dica] Título\n> Texto da caixa.\n') }, 'Destaque'),
+    h('button', { class: 'bt', title: 'Imagem ou arquivo da mídia', onclick: escolherMidia }, 'Mídia'),
+    h('button', { class: 'bt', title: 'Tabela a partir de dados/*.yaml', onclick: escolherDados }, 'Tabela'),
+    h('button', { class: 'bt', title: 'Nota privada: fica no arquivo, nunca é publicada', onclick: envolver('%% ', ' %%', 'anotação só para mim') }, 'Nota privada'));
+
+  async function escolherPagina() {
+    const sel = h('select', { size: 10 }, E.paginas.filter(p => p.lang === 'pt').map(p => h('option', { value: p.caminho }, `${p.titulo} — ${p.caminho}`)));
+    if (await dialogo('Link para outra página', h('label', { class: 'campo' }, h('span', {}, 'Página'), sel), [['Cancelar', false], ['Inserir', true, 'prim']]) && sel.value) {
+      const p = E.paginas.find(x => x.caminho === sel.value);
+      inserir(`[[${sel.value}|${taCorpo.value.slice(taCorpo.selectionStart, taCorpo.selectionEnd) || p.titulo}]]`);
+    }
+  }
+  async function escolherMidia() {
+    if (!E.midia.length) return avisar('Nenhum arquivo em mídia ainda. Envie em "Mídia".', true);
+    const sel = h('select', { size: 10 }, E.midia.map(m => h('option', { value: m.rel }, m.rel)));
+    const legenda = h('input', { type: 'text', placeholder: 'legenda ou texto do link (opcional)' });
+    if (await dialogo('Inserir mídia', h('div', {}, h('label', { class: 'campo' }, h('span', {}, 'Arquivo'), sel), h('label', { class: 'campo' }, h('span', {}, 'Legenda'), legenda)), [['Cancelar', false], ['Inserir', true, 'prim']]) && sel.value)
+      inserir(`![[${sel.value}${legenda.value.trim() ? '|' + legenda.value.trim() : ''}]]`);
+  }
+  async function escolherDados() {
+    if (!E.dados.length) return avisar('Nenhum arquivo em dados/.', true);
+    const sel = h('select', { size: 8 }, E.dados.map(d => h('option', { value: d }, d)));
+    if (await dialogo('Inserir tabela de dados', h('label', { class: 'campo' }, h('span', {}, 'Arquivo'), sel), [['Cancelar', false], ['Inserir', true, 'prim']]) && sel.value)
+      inserir(`![[${sel.value}]]`);
+  }
+
+  // aba campos (gerada a partir dos tipos do motor)
+  const painelCampos = h('div');
+  function desenharCampos() {
+    if (!st.editavel) {
+      painelCampos.replaceChildren(h('p', { class: 'caixa info' }, 'O cabeçalho deste arquivo usa formatação que o formulário não consegue reescrever sem perder nada (comentários, listas em várias linhas ou blocos). Edite pela aba Código-fonte.',
+        st.erro ? h('span', { class: 'erro-campo', style: 'display:block' }, st.erro) : null));
+      return;
+    }
+    const cs = campos();
+    const set = (k, v) => { if (v === '' || v == null || (Array.isArray(v) && !v.length)) delete st.meta[k]; else st.meta[k] = v; st.metaMudou = true; marcarSujo(); };
+    const itens = Object.entries(cs).filter(([k]) => k !== 'titulo').map(([k, c]) => {
+      const v = st.meta[k];
+      let el;
+      if (c.tipo === 'opcao') el = h('select', { onchange: e => { set(k, e.target.value); if (k === 'tipo') desenharCampos(); } },
+        h('option', { value: '' }, '—'), c.valores.map(x => h('option', { value: x, selected: v === x }, k === 'tipo' ? (NOME_TIPO[x] ?? x) : x)));
+      else if (c.tipo === 'bool') return h('div', { class: 'campo-bool' }, h('label', { class: 'check', style: 'margin:0' }, h('input', { type: 'checkbox', checked: v === true, onchange: e => set(k, e.target.checked || undefined) }), rotuloCampo(k)), h('small', {}, c.desc));
+      else if (c.tipo === 'lista') el = h('input', { type: 'text', value: Array.isArray(v) ? v.join(', ') : (v ?? ''), placeholder: 'separe por vírgula',
+        oninput: e => set(k, e.target.value.split(',').map(s => s.trim()).filter(Boolean)) });
+      else if (c.tipo === 'numero') el = h('input', { type: 'number', value: v ?? '', oninput: e => set(k, e.target.value === '' ? undefined : Number(e.target.value)) });
+      else el = h('input', { type: 'text', value: v ?? '', placeholder: c.tipo === 'data' ? 'AAAA-MM-DD' : c.tipo === 'url' ? 'https://' : '',
+        oninput: e => set(k, e.target.value.trim()) });
+      return h('label', { class: 'campo' }, h('span', {}, rotuloCampo(k), c.obrigatorio ? h('b', { style: 'color:var(--verm)' }, ' *') : null), el, h('small', {}, c.desc));
+    });
+    const extras = Object.keys(st.meta).filter(k => !cs[k]);
+    painelCampos.replaceChildren(h('div', { class: 'grade-campos' }, itens),
+      extras.length ? h('p', { class: 'apagado' }, 'Outros campos neste arquivo (mantidos como estão): ', extras.join(', ')) : null);
+  }
+
+  // aba código-fonte
+  const taCodigo = h('textarea', { class: 'codigo ed-texto', spellcheck: 'false', oninput: marcarSujo });
+
+  const abaBts = {};
+  const conteudoAba = h('div');
+  function trocarAba(modo) {
+    if (st.modo === modo) return;
+    if (modo === 'codigo') taCodigo.value = fonte();
+    if (st.modo === 'codigo') {
+      Object.assign(st, separar(taCodigo.value), { metaMudou: false });
+      ordemOriginal = Object.keys(st.meta);
+      taCorpo.value = st.corpo; fTitulo.value = st.meta.titulo ?? ''; fTitulo.disabled = !st.editavel;
+    }
+    st.modo = modo;
+    for (const [k, b] of Object.entries(abaBts)) b.classList.toggle('at', k === modo);
+    if (modo === 'campos') desenharCampos();
+    conteudoAba.replaceChildren(modo === 'conteudo' ? h('div', {}, ferr, taCorpo) : modo === 'campos' ? painelCampos : taCodigo);
+  }
+  const abas = h('div', { class: 'abas', role: 'tablist' }, [['conteudo', 'Conteúdo'], ['campos', 'Campos e publicação'], ['codigo', 'Código-fonte']]
+    .map(([k, t]) => (abaBts[k] = h('button', { type: 'button', role: 'tab', class: k === 'conteudo' ? 'at' : '', onclick: () => trocarAba(k) }, t))));
+
+  // prévia ao vivo
+  const iframe = h('iframe', { title: 'Prévia da página', sandbox: 'allow-scripts allow-same-origin' });
+  const listaDiag = h('ul', { class: 'diags' });
+  let tPrevia = null;
+  const agendarPrevia = () => { clearTimeout(tPrevia); tPrevia = setTimeout(atualizarPrevia, 450); };
+  async function atualizarPrevia() {
+    try {
+      const r = await api('previa', { method: 'POST', body: { rel, src: fonte() } });
+      iframe.srcdoc = r.html;
+      mostrarDiags(r.diagnosticos);
+    } catch (e) { listaDiag.replaceChildren(h('li', { class: 'E' }, e.message)); }
+  }
+  function mostrarDiags(ds) {
+    listaDiag.replaceChildren(...ds.map(d => h('li', { class: d.sev, title: 'Ir para a linha', onclick: () => irLinha(d.line) }, `linha ${d.line}: ${d.msg}`)));
+  }
+  function irLinha(n) {
+    trocarAba('codigo');
+    const linhas = taCodigo.value.split('\n');
+    const i = linhas.slice(0, n - 1).reduce((s, l) => s + l.length + 1, 0);
+    taCodigo.focus(); taCodigo.setSelectionRange(i, i + (linhas[n - 1]?.length ?? 0));
+    taCodigo.scrollTop = Math.max(0, (n - 5) * 20.9);
+  }
+  const grade = h('div', { class: 'ed-grade' },
+    h('div', {}, conteudoAba, listaDiag),
+    h('div', { class: 'previa' }, h('div', { class: 'cab' }, 'Prévia (atualiza enquanto você digita)', h('span', { class: 'sp' }), pag ? h('a', { href: pag.url, target: '_blank', rel: 'noopener' }, 'abrir em nova aba ↗') : null), iframe));
+
+  // salvar
+  const estadoEl = h('span', { class: 'apagado' }, 'sem alterações');
+  async function salvar(fechar = false, forcar = false) {
+    const src = fonte();
+    try {
+      const r = await api('arquivo', { method: 'PUT', body: { rel, src, versao: forcar ? undefined : st.versao } });
+      Object.assign(st, separar(src), { versao: r.versao, metaMudou: false, sujo: false });
+      ordemOriginal = Object.keys(st.meta);
+      if (st.modo === 'codigo') taCodigo.value = src;
+      estadoEl.textContent = '✓ salvo'; estadoEl.className = 'salvo';
+      if (r.diagnosticos) mostrarDiags(r.diagnosticos);
+      avisar('Salvo em ' + rel);
+      if (fechar) ir('#/paginas');
+    } catch (e) {
+      if (e.cod !== 409) return falhou(e);
+      const escolha = await dialogo('Arquivo alterado por fora', h('p', {}, e.message),
+        [['Cancelar', null], ['Recarregar (descarta o que fiz aqui)', 'recarregar', 'perigo'], ['Salvar por cima', 'forcar', 'prim']]);
+      if (escolha === 'forcar') return salvar(fechar, true);
+      if (escolha === 'recarregar') { st.sujo = false; rotear(); }
+    }
+  }
+  const atalho = e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); salvar(); } };
+  document.addEventListener('keydown', atalho);
+  const antesDeSair = e => { if (st.sujo) { e.preventDefault(); e.returnValue = ''; } };
+  window.addEventListener('beforeunload', antesDeSair);
+  sair = () => { document.removeEventListener('keydown', atalho); window.removeEventListener('beforeunload', antesDeSair); clearTimeout(tPrevia); };
+
+  const chkPrevia = h('label', { class: 'check', style: 'margin:0' }, h('input', { type: 'checkbox', checked: true, onchange: e => grade.classList.toggle('sem-previa', !e.target.checked) }), 'Prévia');
+  mostrar(
+    h('div', { class: 'ed-barra barra-acoes' },
+      h('button', { class: 'bt prim', onclick: () => salvar(), title: 'Ctrl+S' }, 'Salvar'),
+      h('button', { class: 'bt', onclick: () => salvar(true) }, 'Salvar e fechar'),
+      h('a', { class: 'bt fantasma', href: '#/paginas' }, 'Fechar'),
+      h('span', { class: 'apagado', style: 'font-family:var(--mono);font-size:.82rem' }, rel), estadoEl,
+      h('span', { class: 'sp' }), chkPrevia),
+    fTitulo,
+    !st.editavel ? h('p', { class: 'apagado', style: 'font-size:.85rem' }, 'Título e campos: use a aba Código-fonte neste arquivo.') : null,
+    abas, grade);
+  trocarAba('conteudo');
+  st.modo = 'conteudo'; conteudoAba.replaceChildren(h('div', {}, ferr, taCorpo));
+  if (q.get('linha')) irLinha(Number(q.get('linha')));
+  atualizarPrevia();
+}
+
+// ---------- mídia ----------
+async function telaMidia() {
+  await recarregarEstado();
+  const entrada = h('input', { type: 'file', multiple: true, hidden: true, onchange: e => enviar([...e.target.files]) });
+  const zona = h('div', { class: 'envio' }, 'Arraste arquivos para cá ou ', h('button', { class: 'bt', onclick: () => entrada.click() }, 'escolha no computador'),
+    h('div', { style: 'font-size:.8rem;margin-top:.4rem' }, 'Imagens (png, jpg, webp, svg, gif), PDF, vídeo (mp4, webm), áudio (mp3), zip · até 25 MB'), entrada);
+  zona.addEventListener('dragover', e => { e.preventDefault(); zona.classList.add('sobre'); });
+  zona.addEventListener('dragleave', () => zona.classList.remove('sobre'));
+  zona.addEventListener('drop', e => { e.preventDefault(); zona.classList.remove('sobre'); enviar([...e.dataTransfer.files]); });
+
+  async function enviar(arqs) {
+    for (const f of arqs) {
+      const tentar = substituir => api(`midia?nome=${encodeURIComponent(f.name)}${substituir ? '&substituir=1' : ''}`, { method: 'POST', raw: f });
+      try { const r = await tentar(false); avisar('Enviado: ' + r.rel); }
+      catch (e) {
+        if (e.cod === 409 && await confirmar('Arquivo já existe', `${e.message}. Substituir pelo novo?`, 'Substituir', 'perigo')) {
+          try { await tentar(true); avisar('Substituído: ' + f.name); } catch (e2) { falhou(e2); }
+        } else if (e.cod !== 409) falhou(e);
+      }
+    }
+    telaMidia();
+  }
+  const ehImagem = r => /\.(png|jpe?g|gif|webp|avif|svg)$/i.test(r);
+  const galeria = h('div', { class: 'galeria' }, E.midia.map(m => h('div', { class: 'item-midia' },
+    h('div', { class: 'mini' }, ehImagem(m.rel) ? h('img', { src: m.url, alt: '', loading: 'lazy' }) : m.rel.split('.').pop().toUpperCase()),
+    h('div', { class: 'info' }, m.rel, h('div', { class: 'apagado' }, tam(m.tamanho))),
+    h('div', { class: 'acoes' },
+      h('button', { class: 'bt peq', title: 'Copia o código para colar numa página', onclick: () => navigator.clipboard.writeText(`![[${m.rel}]]`).then(() => avisar('Código copiado: ![[' + m.rel + ']]')) }, 'Copiar código'),
+      h('a', { class: 'bt peq', href: m.url, target: '_blank', rel: 'noopener' }, 'Abrir'),
+      h('button', { class: 'bt peq perigo', onclick: async () => {
+        if (!(await confirmar('Excluir arquivo', `Mover ${m.rel} para a lixeira?`, 'Mover para a lixeira', 'perigo'))) return;
+        try { await api('excluir', { method: 'POST', body: { rel: m.rel } }); avisar('Movido para a lixeira.'); telaMidia(); } catch (e) { falhou(e); }
+      } }, 'Excluir')))));
+  mostrar(h('h1', {}, 'Mídia'), zona,
+    E.midia.length ? galeria : h('p', { class: 'apagado' }, 'Nenhum arquivo ainda.'),
+    h('p', { class: 'apagado', style: 'margin-top:1rem' }, 'Para usar numa página: botão "Mídia" no editor, ou cole o código ', h('code', {}, '![[midia/arquivo.png]]'), '.'));
+}
+
+// ---------- editor de YAML (dados e configuração) ----------
+function editorYAML({ titulo, ajuda, carregar, gravar }) {
+  return async () => {
+    const a = await carregar();
+    let versao = a.versao, sujo = false;
+    const ta = h('textarea', { class: 'codigo', rows: 26, spellcheck: 'false' });
+    ta.value = a.src;
+    const status = h('div', { class: 'ok-campo' }, 'formato válido');
+    const validar = () => {
+      try { parseYAML(ta.value); status.className = 'ok-campo'; status.textContent = 'formato válido'; return true; }
+      catch (e) { status.className = 'erro-campo'; status.textContent = e.message; return false; }
+    };
+    ta.addEventListener('input', () => { sujo = true; validar(); });
+    guardaSujo = () => sujo;
+    const salvar = async forcar => {
+      if (!validar()) return avisar('Corrija o erro de formato antes de salvar.', true);
+      try { versao = (await gravar(ta.value, forcar ? undefined : versao)).versao; sujo = false; avisar('Salvo.'); }
+      catch (e) {
+        if (e.cod === 409 && await confirmar('Arquivo alterado por fora', e.message, 'Salvar por cima', 'perigo')) return salvar(true);
+        if (e.cod !== 409) falhou(e);
+      }
+    };
+    const atalho = e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); salvar(); } };
+    document.addEventListener('keydown', atalho);
+    const ant = sair; sair = () => { ant?.(); document.removeEventListener('keydown', atalho); };
+    return h('div', {}, h('div', { class: 'barra-acoes' }, h('button', { class: 'bt prim', onclick: () => salvar() }, 'Salvar'),
+      h('span', { class: 'apagado', style: 'font-family:var(--mono);font-size:.85rem' }, titulo)), ajuda, ta, status);
+  };
+}
+
+async function telaDados(q) {
+  await recarregarEstado();
+  const atual = q.get('rel') ?? E.dados[0];
+  const lista = h('ul', {}, E.dados.map(d => h('li', {}, h('a', { href: `#/dados?rel=${encodeURIComponent(d)}`, class: d === atual ? 'at' : '' }, d))));
+  const direita = atual ? await editorYAML({
+    titulo: atual,
+    ajuda: h('p', { class: 'apagado' }, 'Listas usadas como tabelas nas páginas, com ', h('code', {}, `![[${atual}]]`), '. Cada item começa com "- " e os campos seguem a mesma indentação.'),
+    carregar: () => api('arquivo?rel=' + encodeURIComponent(atual)),
+    gravar: (src, versao) => api('arquivo', { method: 'PUT', body: { rel: atual, src, versao } }),
+  })() : h('p', { class: 'apagado' }, 'Nenhum arquivo em conteudo/dados/.');
+  mostrar(h('h1', {}, 'Dados'), h('div', { class: 'lista-lado' }, lista, direita));
+}
+
+async function telaConfig() {
+  const ed = await editorYAML({
+    titulo: 'site.yaml',
+    ajuda: h('p', { class: 'apagado' }, 'Nome do site, endereço, idiomas e links. As alterações valem no próximo build.'),
+    carregar: () => api('config'),
+    gravar: (src, versao) => api('config', { method: 'PUT', body: { src, versao } }),
+  })();
+  mostrar(h('h1', {}, 'Configuração'), ed);
+}
+
+// ---------- gerar site ----------
+async function telaGerar() {
+  if (!E) await recarregarEstado();
+  const saida = h('div');
+  const bt = h('button', { class: 'bt prim', onclick: async () => {
+    bt.disabled = true; saida.replaceChildren(h('p', { class: 'apagado' }, 'gerando…'));
+    try {
+      const r = await api('gerar', { method: 'POST' });
+      saida.replaceChildren(
+        h('div', { class: 'cartoes' }, cartao(r.paginas, 'páginas'), cartao(r.tags, 'páginas de etiqueta'), cartao(r.erros, 'erros'), cartao(r.avisos, 'avisos')),
+        h('p', {}, 'Gerado em ', h('code', {}, r.saida), ' (inclui rascunhos).'),
+        r.diagnosticos.length ? h('ul', { class: 'diags caixa' }, r.diagnosticos.map(d =>
+          h('li', { class: d.sev, onclick: () => ir(`#/editar?rel=${encodeURIComponent(d.rel)}&linha=${d.line}`) }, `${d.rel}:${d.line}  ${d.msg}`))) : h('p', { class: 'ok-campo' }, 'Nenhum problema encontrado.'));
+    } catch (e) { saida.replaceChildren(h('p', { class: 'erro-campo' }, e.message)); }
+    bt.disabled = false;
+  } }, 'Verificar e gerar o site');
+  mostrar(h('h1', {}, 'Gerar site'),
+    h('p', {}, 'Confere todas as páginas (links quebrados, campos obrigatórios, mídia faltando) e gera o site completo numa pasta local.'),
+    h('div', { class: 'barra-acoes' }, bt, h('a', { class: 'bt', href: '/', target: '_blank', rel: 'noopener' }, 'Ver o site ao vivo ↗')), saida,
+    h('h2', {}, 'Publicar'),
+    h('div', { class: 'caixa info' },
+      h('p', { style: 'margin-top:0' }, 'O site no ar é gerado pelo GitHub Actions a cada envio (push) da pasta do site. Depois de editar aqui, no terminal:'),
+      h('pre', { style: 'margin:0', class: 'codigo' }, h('code', {}, `cd ${E?.pasta ?? '<pasta-do-site>'}\ngit add conteudo site.yaml\ngit commit -m "Atualiza conteúdo"\ngit push`))));
+}
+
+// ---------- ajuda ----------
+function telaAjuda() {
+  const linhas = [
+    ['# Título', 'título principal (um por página)'], ['## Seção', 'título de seção'], ['**negrito**  *itálico*', 'ênfase'],
+    ['- item', 'lista'], ['[texto](https://…)', 'link para outro site'], ['[[projetos/tunel|texto]]', 'link para outra página do site'],
+    ['![[midia/foto.png|legenda]]', 'imagem ou arquivo da pasta mídia'], ['![[dados/habilidades.yaml]]', 'tabela a partir de um arquivo de dados'],
+    ['![[projetos/|titulo,stack,status]]', 'lista automática das páginas de uma pasta'], ['> [!dica] Título', 'caixa de destaque (dica, aviso, erro, info)'],
+    ['%% texto %%', 'nota privada: fica no arquivo, nunca vai para o site'], ['# título :: texto', 'texto à direita do título'], ['#etiqueta', 'etiqueta (tag) no meio do texto'],
+  ];
+  mostrar(h('div', { class: 'ajuda' },
+    h('h1', {}, 'Ajuda'),
+    h('p', {}, 'Cada página é um arquivo de texto (.md) com um cabeçalho de campos e o texto em markdown. O painel edita esses arquivos; o Neovim e o Obsidian também. Os dois caminhos convivem.'),
+    h('h2', {}, 'Como os arquivos viram endereços'),
+    h('table', {}, h('tbody', {}, [['index.md', '/'], ['curriculo.md', '/curriculo/'], ['projetos/tunel.md', '/projetos/tunel/'], ['projetos/tunel.en.md', '/en/projetos/tunel/']]
+      .map(([a, b]) => h('tr', {}, h('td', {}, a), h('td', {}, b))))),
+    h('h2', {}, 'Sintaxe do texto'),
+    h('table', {}, h('tbody', {}, linhas.map(([a, b]) => h('tr', {}, h('td', {}, a), h('td', {}, b))))),
+    h('h2', {}, 'Exemplo de arquivo'),
+    h('pre', {}, '---\ntitulo: Calculadora de matrizes\ntipo: projeto\nresumo: Operações com matrizes no terminal.\nstack: [python]\nstatus: andamento\n---\n\n# calculadora de matrizes :: python\n\nTexto da página…\n'),
+    h('h2', {}, 'Atalhos'),
+    h('p', {}, h('kbd', {}, 'Ctrl+S'), ' salva no editor.')));
+}
+
+window.addEventListener('hashchange', rotear);
+rotear();

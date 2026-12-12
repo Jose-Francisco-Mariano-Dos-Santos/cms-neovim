@@ -95,7 +95,7 @@ cms-neovim/
 ├── exemplo/  modelos/  teste/
 └── docs/                  ← este documento e prototipo/ (a demo antiga)
 ```
-Previstos: `src/nucleo/` ganha telescope/cmdline/terminal no navegador; `src/admin/` + `admin/index.html` para o painel.
+Previstos: `src/nucleo/` ganha telescope/cmdline/terminal no navegador. O painel local está em `src/painel/`.
 
 **Site (repositório do conteúdo):**
 ```
@@ -111,6 +111,10 @@ site/
 ```
 
 ## 5. Como editar: o painel `/admin`
+
+> **Implementado (2026-12-12) como painel local:** `cms painel <site>` (servidor em 127.0.0.1, ver README).
+> Lista de páginas, editor com formulário gerado de `tipos.js`, prévia ao vivo, mídia, dados e configuração.
+> O plano abaixo (painel hospedado que salva por commit na API do GitHub) continua como próxima etapa.
 Layout igual ao site: árvore de `conteudo/` à esquerda, **buffer editável** no meio, **prévia ao vivo** à direita.
 
 | ação | no painel |
