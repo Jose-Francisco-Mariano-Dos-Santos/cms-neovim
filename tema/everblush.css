@@ -1,0 +1,146 @@
+/* Everblush — tokens por função. Para mudar uma cor, mude só aqui. */
+@font-face { font-family: 'JetBrains Mono'; src: url(fonts/JetBrainsMono-Regular.ttf) format('truetype'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'JetBrains Mono'; src: url(fonts/JetBrainsMono-Bold.ttf) format('truetype'); font-weight: 700; font-display: swap; }
+@font-face { font-family: 'JetBrains Mono'; src: url(fonts/JetBrainsMono-Italic.ttf) format('truetype'); font-style: italic; font-display: swap; }
+
+:root {
+  /* paleta */
+  --c-bg: #141b1e; --c-bar: #0f1417; --c-cur: #1e2629; --c-sel: #232a2d; --c-fg: #dadada;
+  --c-nr: #3f484c; --c-mk: #4f595d; --c-gray: #8a9194;
+  --c-red: #e57474; --c-yellow: #e5c76b; --c-blue: #67b0e8; --c-magenta: #c47fd5; --c-cyan: #6cbfbf; --c-green: #8ccf7e;
+  /* funções */
+  --fundo: var(--c-bg); --barra: var(--c-bar); --cursor: var(--c-cur); --janela: var(--c-sel);
+  --texto: var(--c-fg); --numero: var(--c-nr); --marcador: var(--c-mk); --apagado: var(--c-gray);
+  --titulo1: var(--c-red); --titulo2: var(--c-yellow); --titulo3: var(--c-blue);
+  --titulo4: var(--c-magenta); --titulo5: var(--c-cyan); --titulo6: var(--c-green);
+  --link: var(--c-cyan); --tag: var(--c-magenta); --codigo: var(--c-green);
+  --erro: var(--c-red); --aviso: var(--c-yellow); --info: var(--c-blue); --dica: var(--c-green); --citacao: var(--c-magenta);
+  --add: var(--c-green); --mud: var(--c-yellow); --del: var(--c-red);
+  --borda: var(--c-mk);
+  --fonte: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+* { box-sizing: border-box; }
+html { background: var(--fundo); color: var(--texto); font: 15px/1.6 var(--fonte); font-variant-ligatures: none; }
+body { margin: 0; }
+a { color: var(--link); }
+::selection { background: var(--cursor); }
+
+/* ---------- buffer ---------- */
+.buf { padding: .5rem 0 40vh; }
+.ln { display: grid; grid-template-columns: 2ch 5ch 1fr; margin: 0; font: inherit; min-height: 1.6em; }
+.ln:target, .ln:hover { background: var(--cursor); }
+.ln:target .nr { color: var(--titulo2); }
+.sg { text-align: center; font-weight: 700; }
+.nr { color: var(--numero); text-align: right; padding-right: 1ch; text-decoration: none; user-select: none; }
+.tx { white-space: pre-wrap; overflow-wrap: anywhere; padding-left: var(--h, 0); text-indent: calc(-1 * var(--h, 0)); padding-right: 2ch; }
+.tx > * { text-indent: 0; }
+.vl .nr::before { content: ''; }
+.mk { color: var(--marcador); }
+h1.ln, h2.ln, h3.ln, h4.ln, h5.ln, h6.ln { font-weight: 700; }
+.h1 .hl { color: var(--titulo1); } .h2 .hl { color: var(--titulo2); } .h3 .hl { color: var(--titulo3); }
+.h4 .hl { color: var(--titulo4); } .h5 .hl { color: var(--titulo5); } .h6 .hl { color: var(--titulo6); }
+h1.ln .tx, h2.ln .tx, h3.ln .tx, h4.ln .tx, h5.ln .tx, h6.ln .tx { display: flex; justify-content: space-between; gap: 2ch; }
+.rt { color: var(--tag); font-weight: 400; }
+.vt { color: var(--marcador); font-style: italic; margin-left: 2ch; }
+.vt::before { content: '■ '; font-style: normal; }
+
+/* ---------- inline ---------- */
+strong { color: var(--texto); }
+em { font-style: italic; }
+del { color: var(--apagado); }
+mark { background: none; color: var(--fundo); background: var(--titulo2); padding: 0 .2ch; }
+code { color: var(--codigo); font: inherit; }
+kbd { font: inherit; color: var(--titulo2); border: 1px solid var(--borda); border-bottom-width: 2px; padding: 0 .5ch; border-radius: 3px; }
+.sw { display: inline-block; width: 1.6ch; height: .9em; border-radius: 2px; vertical-align: -0.05em; margin-right: .5ch; outline: 1px solid var(--borda); }
+.hex { color: var(--texto); }
+.tag { color: var(--tag); text-decoration: none; }
+.tag:hover { text-decoration: underline; }
+a.il, a.cmd { text-decoration: underline; text-underline-offset: 3px; }
+a.ext::after { content: '↗'; font-size: .75em; margin-left: .2ch; color: var(--marcador); }
+.broken { color: var(--erro); text-decoration: underline wavy var(--erro); text-underline-offset: 3px; }
+.cm { color: var(--marcador); font-style: italic; }
+.fr a { color: var(--link); text-decoration: none; font-size: .8em; }
+.bk { text-decoration: none; }
+
+/* ---------- listas ---------- */
+.tk { color: var(--titulo3); }
+.tk.ok { color: var(--dica); }
+.dn { color: var(--apagado); }
+
+/* ---------- linha horizontal ---------- */
+.hr { display: inline-block; width: 100%; border-top: 1px solid var(--borda); vertical-align: middle; }
+
+/* ---------- diagnósticos / callouts ---------- */
+.dE { color: var(--erro); } .dW { color: var(--aviso); } .dI { color: var(--info); } .dH { color: var(--dica); } .dQ { color: var(--citacao); }
+.dg { font-style: italic; margin-left: 2ch; white-space: normal; }
+.co .bar, .qt .bar { margin-right: 1ch; }
+.cE .bar, .cE .co-t { color: var(--erro); } .cW .bar, .cW .co-t { color: var(--aviso); }
+.cI .bar, .cI .co-t { color: var(--info); } .cH .bar, .cH .co-t { color: var(--dica); }
+.cQ .bar, .cQ .co-t { color: var(--citacao); }
+.co-t { font-weight: 700; text-transform: lowercase; }
+.co .tx { background: color-mix(in srgb, var(--cursor) 55%, transparent); }
+.qt .bar { color: var(--marcador); }
+.qt .tx { color: var(--apagado); font-style: italic; }
+
+/* ---------- dobras (folds) ---------- */
+details.fold > summary { list-style: none; cursor: pointer; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold:not([open]) > summary .fo-o { display: none; }
+details.fold[open] > summary .fo-c { display: none; }
+.fo-c { color: var(--apagado); display: block; overflow: hidden; white-space: nowrap; background: var(--cursor); }
+.fo-c::after { content: ' ································································································'; color: var(--numero); }
+
+/* ---------- código ---------- */
+.cb .tx { background: var(--barra); }
+.ch .lg { color: var(--apagado); float: right; }
+.code { white-space: pre; }
+.kw { color: var(--c-magenta); } .st { color: var(--c-green); } .nu { color: var(--c-yellow); }
+.fn { color: var(--c-blue); } .ty { color: var(--c-cyan); } .op { color: var(--c-gray); }
+.pr { color: var(--c-blue); } .va { color: var(--c-cyan); } .ad { color: var(--add); } .rm { color: var(--del); }
+.code .cm { color: var(--marcador); }
+.bx { color: var(--borda); }
+
+/* ---------- tabelas ---------- */
+.tbl { overflow-x: auto; }
+.tbl .tx, .vtbl { white-space: pre; }
+.th { color: var(--titulo2); font-weight: 700; }
+.vtbl { display: block; overflow-x: auto; }
+
+/* ---------- janelas flutuantes: imagem, arquivo, cartão, terminal ---------- */
+.emb .tx { padding-top: .3em; padding-bottom: .3em; }
+.win { display: inline-flex; flex-direction: column; position: relative; border: 1px solid var(--borda); background: var(--barra);
+  border-radius: 2px; padding: .9em 1.2ch .6em; margin-top: .5em; max-width: 100%; color: var(--texto); text-decoration: none; white-space: normal; }
+.wt { position: absolute; top: -.75em; left: 1ch; background: var(--fundo); padding: 0 .6ch; color: var(--titulo4); font-size: .9em; }
+.win img, .win video { max-width: min(100%, 720px); height: auto; display: block; }
+.win figcaption { color: var(--apagado); font-style: italic; margin-top: .3em; }
+figure { margin: 0; }
+.card:hover, .fl:hover { border-color: var(--link); }
+.ct { color: var(--titulo3); font-weight: 700; }
+.cr { color: var(--apagado); }
+.cg .k, .k { color: var(--tag); }
+.fl { flex-direction: row; gap: 2ch; align-items: baseline; }
+.fl .fm { color: var(--apagado); } .fl .dl { color: var(--link); }
+.term { margin: .2em 0 .2em 7ch; border: 1px solid var(--borda); background: var(--barra); position: relative; padding: .9em 1.5ch .6em; }
+.term pre { margin: 0; font: inherit; white-space: pre-wrap; }
+.tp { color: var(--c-green); } .ti { color: var(--c-yellow); }
+
+/* ---------- git signs ---------- */
+.ga { color: var(--add); } .gc { color: var(--mud); } .gd { color: var(--del); }
+
+@media (max-width: 640px) {
+  html { font-size: 13px; }
+  .ln { grid-template-columns: 1.5ch 4ch 1fr; }
+  .term { margin-left: 0; }
+}
+@media print {
+  html { background: #fff; color: #000; }
+  .sg, .nr, .fo-c { display: none; }
+  .ln { display: block; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* caixas ┌─┐ só emendam com entrelinha curta, como no terminal */
+.tx { min-width: 0; }
+.tbl .ln, .vtbl, .ln.vl.bt { line-height: 1.2; min-height: 1.2em; }
+.vtbl { line-height: 1.2; margin: .2em 0; }

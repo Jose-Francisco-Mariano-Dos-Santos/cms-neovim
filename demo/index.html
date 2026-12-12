@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>estilo neovim — demonstração</title>
+<meta name="description" content="Demonstração de um site com cara de Neovim: comandos, telescope, which-key, terminal, temas e sinais de git.">
+<link rel="preload" href="fonts/JetBrainsMono-Regular.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<nav id="tabs" aria-label="abas"></nav>
+
+<div id="main">
+  <aside id="tree" role="tree" aria-label="explorador de arquivos"></aside>
+  <div id="ed">
+    <main id="buf" tabindex="-1" aria-label="buffer"></main>
+
+    <section id="dash" hidden aria-label="painel inicial">
+<pre class="logo" aria-hidden="true">███╗   ██╗██╗   ██╗██╗███╗   ███╗
+████╗  ██║██║   ██║██║████╗ ████║
+██╔██╗ ██║██║   ██║██║██╔████╔██║
+██║╚██╗██║╚██╗ ██╔╝██║██║╚██╔╝██║
+██║ ╚████║ ╚████╔╝ ██║██║ ╚═╝ ██║
+╚═╝  ╚═══╝  ╚═══╝  ╚═╝╚═╝     ╚═╝</pre>
+      <p class="sub">um site que se comporta como o meu editor</p>
+      <div class="menu">
+        <button data-k="r"><span>abrir o guia</span><b>r</b></button>
+        <button data-k="f"><span>procurar arquivo</span><b>f</b></button>
+        <button data-k="t"><span>ver o terminal</span><b>t</b></button>
+        <button data-k="c"><span>trocar tema</span><b>c</b></button>
+        <button data-k="?"><span>atalhos</span><b>?</b></button>
+        <button data-k="q"><span>fechar o painel</span><b>q</b></button>
+      </div>
+      <p class="foot" id="dash-foot"></p>
+    </section>
+
+    <div id="wk" hidden></div>
+    <div id="wild" hidden></div>
+
+    <section id="term" hidden aria-label="terminal">
+      <div class="th"><span id="term-title"></span><button id="term-x" aria-label="fechar terminal">[x]</button></div>
+      <pre id="term-out" aria-live="polite"></pre>
+    </section>
+  </div>
+</div>
+
+<div id="keys" aria-label="teclas">
+  <button data-key=":">:</button>
+  <button data-key=" ">espaço</button>
+  <button data-key="k">k ↑</button>
+  <button data-key="j">j ↓</button>
+  <button data-key="Enter">enter</button>
+  <button data-key="Escape">esc</button>
+</div>
+<footer id="st" data-mode="NORMAL">
+  <span id="st-mode">NORMAL</span>
+  <span class="s-g hide-s">main</span>
+  <span id="st-file"></span>
+  <span id="st-diff"></span>
+  <span class="sp"></span>
+  <span id="st-theme" class="s-g hide-s"></span>
+  <span class="s-g hide-s">utf-8</span>
+  <span id="st-pos"></span>
+</footer>
+<div id="cmd"><span id="cmd-p"></span><input id="cmd-i" autocomplete="off" spellcheck="false" aria-label="linha de comando"><span id="cmd-msg" role="status" aria-live="polite"></span></div>
+
+<div id="pick" hidden>
+  <div class="pbox" role="dialog" aria-label="telescope">
+    <div class="pleft">
+      <div class="ptitle" id="pick-t"></div>
+      <div class="pprompt"><span>&gt;</span><input id="pick-i" autocomplete="off" spellcheck="false" aria-label="filtrar"><span id="pick-c"></span></div>
+      <div class="plist" id="pick-l"></div>
+    </div>
+    <div class="pprev"><div class="ptitle">pré-visualização</div><div id="pick-p"></div></div>
+  </div>
+</div>
+<div id="notify" aria-live="polite"></div>
+
+<noscript><p style="padding:2em">Este site imita um editor e precisa de JavaScript. O conteúdo está no código-fonte da página, em blocos de markdown.</p></noscript>
+
+<!-- ===================== CONTEÚDO: cada bloco é um "arquivo" ===================== -->
+
+<script type="text/markdown" data-path="README.md" data-signs="1~ 26+">
+# estilo neovim :: demonstração
+Um site que se comporta como o meu Neovim. Este arquivo é o ponto de partida.
+
+## como andar por aqui
+- `j` / `k`        desce / sobe uma linha
+- `gg` / `G`       vai para o topo / para o fim
+- `Enter`          segue o link da linha do cursor
+- `espaço`         abre o menu de atalhos
+- `:`              linha de comando — tente [:help](:help)
+- `/`              busca; `n` / `N` repetem
+- `gt` / `gT`      próxima / aba anterior
+<!-- no celular, use a barra de teclas lá embaixo -->
+
+## o que tem aqui
+- [paleta de cores](:e estilo/paleta.md)
+- [tipografia e peças da tela](:e estilo/tipografia.md)
+- [linha de comando](:e recursos/comandos.md)
+- [telescope: procurar arquivos](:e recursos/telescope.md)
+- [which-key: menu de atalhos](:e recursos/which-key.md)
+- [terminal com gravação](:e recursos/terminal.md)
+- [temas](:e recursos/temas.md)
+- [sinais de git e virtual text](:e recursos/git.md)
+- [cursor, números e busca](:e recursos/cursor.md)
+- [acessibilidade e impressão](:e recursos/acessibilidade.md)
+- [usar como modelo](:e modelo/como-usar.md)
+
+> feito por José Francisco Mariano — [portfólio](https://jose-francisco-mariano-dos-santos.github.io)
+</script>
+
+<script type="text/markdown" data-path="estilo/paleta.md">
+# paleta :: everblush
+A mesma paleta do meu Debian. Cada cor tem um papel fixo.
+
+## fundo
+- [[#141b1e]] `#141b1e`  fundo do buffer
+- [[#0f1417]] `#0f1417`  barras (abas e statusline)
+- [[#1e2629]] `#1e2629`  linha do cursor
+
+## texto
+- [[#dadada]] `#dadada`  texto
+- [[#3f484c]] `#3f484c`  números de linha
+- [[#4f595d]] `#4f595d`  marcadores e comentários
+
+## destaque
+- [[#e57474]] `#e57474`  título        #
+- [[#e5c76b]] `#e5c76b`  seção         ##
+- [[#67b0e8]] `#67b0e8`  item          ###
+- [[#c47fd5]] `#c47fd5`  tags e chaves
+- [[#6cbfbf]] `#6cbfbf`  links
+- [[#8ccf7e]] `#8ccf7e`  modo NORMAL e código
+
+> as amostras mostram a paleta original; com outro tema o resto da tela muda — veja [temas](:e recursos/temas.md)
+</script>
+
+<script type="text/markdown" data-path="estilo/tipografia.md">
+# tipografia e peças da tela
+
+## fonte
+- JetBrains Mono, servida pelo próprio site (sem Google Fonts)
+- 15px no computador, 13px no celular, entrelinha 1.7
+- ligaduras desligadas nos comentários, para `<!--` não virar seta
+
+## peças
+- **abas** no topo: um arquivo por aba; `gt` / `gT` trocam
+- **explorador** à esquerda: `espaço e` mostra e esconde
+- **coluna de sinais**: `+ ~ -` do git
+- **números de linha**: absolutos ou relativos (`espaço n`)
+- **statusline**: modo · branch · arquivo · diff · tema · posição
+- **cmdline**: comandos, mensagens e erros
+- **painel inicial**: [:Dashboard](:Dashboard)
+
+## regras de texto
+- títulos em minúsculas, frases curtas, primeira pessoa
+- nada de gradiente, cards brilhando ou números de marketing
+</script>
+
+<script type="text/markdown" data-path="recursos/comandos.md" data-signs="20+ 21+">
+# linha de comando :: :
+Aperte `:` e digite. `Tab` completa, `Esc` cancela.
+
+## arquivos e janelas
+- `:e <arquivo>`          abre um arquivo            [:e README.md](:e README.md)
+- `:q`                    fecha a aba (ou o terminal)
+- `:qa`                   fecha tudo e volta ao painel
+- `:w`                    "salva" (é um site, então não)
+- `:Neotree`              mostra / esconde o explorador
+- `:Telescope`            procura arquivos
+
+## aparência
+- `:colorscheme <tema>`   troca o tema               [:colorscheme gruvbox](:colorscheme gruvbox)
+- `:set rnu`, `:set nornu` liga / desliga números relativos
+
+## outros
+- `:term <gravação>`      abre o terminal            [:term matrizes](:term matrizes)
+- `:42`                   pula para a linha 42
+- `/texto`                busca; `:noh` limpa o destaque
+- `:Dashboard`            painel inicial
+- `:Lazy`, `:checkhealth` experimente
+- `:q` com nada aberto    tente
+</script>
+
+<script type="text/markdown" data-path="recursos/telescope.md">
+# telescope :: espaço f
+Busca difusa de arquivos, igual ao telescope.nvim. [abrir agora](:Telescope)
+
+- digite pedaços do nome: `rcm` encontra `recursos/comandos.md`
+- `↑` `↓`, `Tab` ou `Ctrl-n` / `Ctrl-p` escolhem; `Enter` abre
+- à direita fica a pré-visualização do arquivo
+- o mesmo componente faz o [seletor de temas](:colorscheme), com prévia ao vivo
+<!-- num portfólio, cada projeto vira um arquivo e isto substitui o menu -->
+</script>
+
+<script type="text/markdown" data-path="recursos/which-key.md">
+# which-key :: espaço
+Quem não usa vim não precisa decorar nada: apertando `espaço` aparece a lista do que dá para fazer.
+
+- `espaço e`   explorador
+- `espaço f`   procurar arquivo
+- `espaço t`   terminal
+- `espaço c`   trocar tema
+- `espaço n`   números relativos
+- `espaço d`   painel inicial
+- `espaço ?`   esta página
+
+> no celular, o botão "espaço" da barra de teclas faz o mesmo
+</script>
+
+<script type="text/markdown" data-path="recursos/terminal.md">
+# terminal :: espaço t
+Um split com uma gravação de terminal, digitada em tempo real. Mostra o projeto rodando sem o visitante instalar nada.
+
+- [calculadora de matrizes](:term matrizes) — criando uma matriz 2x3
+- [publicando o portfólio](:term portfolio) — o git log e o push de verdade
+
+- `r` repete a gravação, `:q` fecha o terminal
+<!-- as gravações ficam num JSON no fim do index.html; dá para trocar por asciinema -->
+</script>
+
+<script type="text/markdown" data-path="recursos/temas.md">
+# temas :: espaço c
+As cores são variáveis CSS. Trocar de tema é trocar um bloco de variáveis.
+
+- [everblush](:colorscheme everblush)        o padrão, do meu Debian
+- [gruvbox](:colorscheme gruvbox)
+- [tokyonight](:colorscheme tokyonight)
+- [catppuccin](:colorscheme catppuccin)
+- [rosepine-dawn](:colorscheme rosepine-dawn)    claro, para quem prefere
+
+O tema escolhido fica salvo no navegador.
+</script>
+
+<script type="text/markdown" data-path="recursos/git.md" data-signs="4+ 5~ 6- 9+ 10+">
+# sinais de git
+A coluna à esquerda mostra o que mudou, como o gitsigns.nvim:
+
+- `+` linha nova       (verde)
+- `~` linha alterada   (amarela)
+- `-` linha apagada    (vermelha)
+
+A statusline soma os sinais do arquivo aberto.
+## dado ao vivo
+Esta linha pergunta à API do GitHub quando o portfólio mudou: %% {gitdate}
+<!-- o texto depois do ■ é virtual text, como os diagnósticos do LSP -->
+</script>
+
+<script type="text/markdown" data-path="recursos/cursor.md">
+# cursor, números e busca
+- o cursor em bloco pisca na linha atual; `j` / `k` movem
+- clique numa linha para levar o cursor até ela
+- `espaço n` ou `:set rnu` ligam os números relativos
+- `/` busca, `n` vai para a próxima, `N` para a anterior
+- `:12` pula direto para a linha 12
+- `Ctrl-d` / `Ctrl-u` descem / sobem meia tela
+
+## teste aqui
+tente /everblush ou /linha
+everblush é o nome da paleta
+esta linha só existe para a busca achar alguma coisa
+</script>
+
+<script type="text/markdown" data-path="recursos/acessibilidade.md">
+# acessibilidade e impressão
+- os títulos são marcados como títulos para leitores de tela
+- números de linha e sinais são decorativos e ficam escondidos deles
+- com "reduzir movimento" ligado no sistema, nada pisca e o terminal aparece sem animação
+- tudo funciona com mouse e toque; no celular aparece uma barra de teclas
+- `Ctrl-P` do navegador imprime só o texto, preto no branco, sem as barras
+</script>
+
+<script type="text/markdown" data-path="modelo/como-usar.md">
+# usar como modelo
+O site são três arquivos e uma pasta de fontes:
+
+- `index.html`   o conteúdo; cada arquivo é um bloco script do tipo text/markdown
+- `style.css`    temas (variáveis) e layout
+- `nvim.js`      o editor: abas, comandos, telescope, terminal
+- `fonts/`       JetBrains Mono
+
+## para um projeto novo
+- copie a pasta
+- troque os blocos de markdown pelo seu conteúdo (o atributo data-path é o nome do arquivo)
+- marque sinais de git com data-signs="3+ 5~ 9-"
+- escreva as gravações de terminal no JSON de sessões
+
+## sintaxe aceita
+- `#`, `##`, `###` títulos; ` :: ` manda o resto do título para a direita
+- `- ` lista, `> ` citação, `<!--` comentário, três crases para bloco de código
+- `**negrito**`, crase para código, [[#8ccf7e]] amostra de cor
+- links normais ou links que rodam comando, com dois pontos antes: [assim](:e README.md)
+- `%%` com espaço dos dois lados vira virtual text no fim da linha
+</script>
+
+<script type="application/json" id="sessions">
+{
+  "matrizes": {
+    "user": "draedon@draedon", "cwd": "~/Projetos/matrizes",
+    "steps": [
+      ["$", "python3 main.py"],
+      ["p", "Digite o nome que sera dado a essa nova matriz:    "], ["i", "A"],
+      ["p", "Digite a quantidade de colunas que sera dado a essa nova matriz:     "], ["i", "3"],
+      ["p", "Digite a quantidade de linhas que essa dado a essa nova matriz:     "], ["i", "2"],
+      ["i", "1 2 3"],
+      ["i", "4 5"],
+      ["c", "# a segunda linha veio com 2 valores: o programa completa com zero"],
+      ["o", "[1.0, 2.0, 3.0]"],
+      ["o", "[4.0, 5.0, 0.0]"]
+    ]
+  },
+  "portfolio": {
+    "user": "draedon@draedon", "cwd": "~/Projetos/portfolio",
+    "steps": [
+      ["$", "git log --oneline"],
+      ["o", "287d079 Novo visual (estilo Neovim/Everblush) e currículo reformulado"],
+      ["o", "8e3258c Portfólio bilíngue (PT/EN) + currículo"],
+      ["$", "git push origin main"],
+      ["o", "To https://github.com/Jose-Francisco-Mariano-Dos-Santos/Jose-Francisco-Mariano-Dos-Santos.github.io.git"],
+      ["o", "   8e3258c..287d079  main -> main"]
+    ]
+  }
+}
+</script>
+
+<script src="nvim.js"></script>
+</body>
+</html>
