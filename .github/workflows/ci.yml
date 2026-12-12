@@ -18,4 +18,4 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm test
-      - run: node build.mjs exemplo --estrito
+      - run: node bin/cms.mjs build exemplo --estrito

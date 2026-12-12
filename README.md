@@ -6,7 +6,7 @@ Neovim, no tema Everblush. Foi concebido para gerar o meu
 [portfólio](https://jose-francisco-mariano-dos-santos.github.io).
 
 ```
-conteúdo (.md + frontmatter)  →  motor/render.js  →  build.mjs  →  _site/ (HTML estático)
+conteúdo (.md + frontmatter)  →  src/nucleo (render)  →  src/build  →  _site/ (HTML estático)
 ```
 
 ## Características
@@ -26,30 +26,35 @@ conteúdo (.md + frontmatter)  →  motor/render.js  →  build.mjs  →  _site/
 ## Uso
 
 ```
-node build.mjs exemplo                 # gera exemplo/_site
+node bin/cms.mjs build exemplo         # gera exemplo/_site
 python3 -m http.server -d exemplo/_site 8000
-npm test                               # 30 testes
+node bin/cms.mjs previa <pasta>        # prévia local, com rascunhos, em previa/
+npm test                               # 31 testes
 ```
 
 Para um site próprio, copie a pasta `exemplo/` (que contém `site.yaml` e `conteudo/`) e rode
-`node build.mjs <pasta-do-site>`. Para publicar no GitHub Pages a cada commit, copie
+`node bin/cms.mjs build <pasta-do-site>`. Para publicar no GitHub Pages a cada commit, copie
 [`modelos/publicar.yml`](modelos/publicar.yml) para `.github/workflows/` do repositório do site
 e, em *Settings → Pages*, escolha *GitHub Actions*.
 
 A sintaxe completa (links `[[...]]`, listagem de pastas, tabelas de dados em YAML, gravações de
-terminal, callouts) e as decisões de projeto estão em [`ARQUITETURA.md`](ARQUITETURA.md).
+terminal, callouts) e as decisões de projeto estão em [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md).
 
 ## Estrutura
 
-| pasta | conteúdo |
-|---|---|
-| `motor/` | `render.js` (markdown → HTML), `build.js` (geração do site), `pagina.js` (moldura da página), `site.js` (leitura do conteúdo), `tipos.js` (esquema das páginas), `yaml.js`, `realce.js` (realce de sintaxe) |
-| `tema/` | `everblush.css`, `moldura.css`, `nav.js` (navegação) e a fonte JetBrains Mono (licença OFL) |
-| `exemplo/` | site mínimo de demonstração |
-| `modelos/` | workflow do GitHub Actions para publicar um site |
-| `ferramentas/` | `previa.mjs`, prévia local |
-| `teste/` | testes com `node --test` |
-| `demo/` | protótipo original da interface |
+O código é dividido em camadas; cada uma só depende das que estão acima dela na tabela.
+
+| pasta | camada | conteúdo |
+|---|---|---|
+| `src/nucleo/` | núcleo (puro) | `yaml.js`, `realce.js` (realce de sintaxe), `tipos.js` (esquema e validação das páginas), `render.js` (markdown → HTML). Sem acesso a disco: roda no Node e no navegador; um teste impede imports de fora |
+| `src/io/` | entrada | `site.js`: lê a pasta do site e resolve links, mídia, dados e gravações |
+| `src/build/` | aplicação | `build.js` (geração do site), `pagina.js` (moldura: abas, idioma, statusline) |
+| `bin/` | interface | `cms.mjs`: linha de comando (`build`, `previa`) |
+| `tema/` | recursos | `everblush.css`, `moldura.css`, `nav.js` (navegação) e a fonte JetBrains Mono (licença OFL) |
+| `exemplo/` | — | site mínimo de demonstração |
+| `modelos/` | — | workflow do GitHub Actions para publicar um site |
+| `teste/` | — | testes com `node --test` |
+| `docs/` | — | `ARQUITETURA.md` (decisões e sintaxe) e `prototipo/` (protótipo original da interface) |
 
 ## Estado
 

@@ -21,14 +21,14 @@ o comportamento de editor. O mesmo motor serve portfólio, blog, documentação 
 Princípio: **funciona sem JS** (links reais, Google indexa, leitor de tela lê); com JS vira o editor.
 
 ```
-conteúdo (.md + frontmatter)  →  build.mjs (usa render.js)  →  saída estática (HTML por página + índices JSON)
+conteúdo (.md + frontmatter)  →  bin/cms.mjs build (usa src/nucleo/render.js)  →  saída estática (HTML por página + índices JSON)
                                                   ↑ tema Everblush (CSS)   ↑ motor do editor (JS)
 ```
 
 ---
 
 ## 1. Formatos de conteúdo — FEITO (etapa A1)
-Definidos em `motor/tipos.js` (campos, validação, modelo do `:new`). Campos em português.
+Definidos em `src/nucleo/tipos.js` (campos, validação, modelo do `:new`). Campos em português.
 
 | tipo | campos próprios |
 |---|---|
@@ -79,29 +79,35 @@ Links quebrados, mídia faltando e blocos sem fechar viram diagnósticos (no /ad
 
 ## 4. Estrutura de pastas
 
+O motor e o conteúdo ficam em repositórios separados.
+
+**Motor (este repositório)**, em camadas; cada uma só depende das anteriores:
+```
+cms-neovim/
+├── src/
+│   ├── nucleo/            ← puro, sem disco: roda no Node e no navegador (/admin)
+│   │   ├── yaml.js, realce.js, tipos.js
+│   │   └── render.js      ← markdown + frontmatter → HTML
+│   ├── io/site.js         ← lê a pasta do site; resolve links, mídia, dados, gravações
+│   └── build/             ← build.js (páginas, tags, 404, sitemap, busca) e pagina.js (moldura)
+├── bin/cms.mjs            ← linha de comando: build, previa
+├── tema/                  ← everblush.css, moldura.css, nav.js, fontes
+├── exemplo/  modelos/  teste/
+└── docs/                  ← este documento e prototipo/ (a demo antiga)
+```
+Previstos: `src/nucleo/` ganha telescope/cmdline/terminal no navegador; `src/admin/` + `admin/index.html` para o painel.
+
+**Site (repositório do conteúdo):**
 ```
 site/
 ├── conteudo/              ← pode ser aberto como vault do Obsidian ou no Neovim
-│   ├── sobre.md
-│   ├── projetos/
-│   │   ├── _index.md
-│   │   └── matrizes.md
-│   ├── notas/
-│   ├── dados/conquistas.yaml, certificados.yaml, habilidades.yaml
+│   ├── index.md, projetos/_index.md, projetos/x.md, notas/
+│   ├── dados/*.yaml       ← tabelas (conquistas, certificados, habilidades)
 │   └── midia/
 ├── gravacoes/*.json       ← sessões de terminal
-├── tema/everblush.css     ← cores (tokens por função) + base + componentes
-├── motor/
-│   ├── yaml.js, realce.js, tipos.js, site.js
-│   ├── render.js          ← markdown + frontmatter → HTML (usado no build E no /admin)
-│   ├── nav.js, telescope.js, cmdline.js, terminal.js, busca.js …
-│   └── admin.js           ← painel de edição
-├── admin/index.html       ← o painel
-├── build.mjs              ← gera o site (Node, sem dependências)
-├── teste/  ferramentas/previa.mjs  demo/ (a demo antiga)
-├── site.yaml              ← nome, idiomas, links, atalhos, pastas visíveis
-└── .github/workflows/     ← a cada commit: build + publicar no GitHub Pages
-(a pasta de saída não vai pro git: o Actions gera e publica direto)
+├── site.yaml              ← nome, idiomas, links
+└── .github/workflows/publicar.yml   ← cópia de modelos/publicar.yml: build + GitHub Pages
+(a pasta de saída _site/ não vai para o git: o Actions gera e publica direto)
 ```
 
 ## 5. Como editar: o painel `/admin`
@@ -140,7 +146,7 @@ precisar, uma variante clara só por acessibilidade.
 **Etapa A — portfólio**
 1. **Formatos:** `site.yaml` + conteúdo real do portfólio em `conteudo/` (sobre, 4 projetos, contato, PT/EN) e `dados/*.yaml` (conquistas, certificados, habilidades).
 2. **`render.js`:** markdown + frontmatter → HTML com todos os blocos da seção 2, com testes.
-3. **`build.mjs` + Actions:** páginas, índices de pasta, JSON de busca, backlinks, sitemap, 404; publicação automática.
+3. **`cms build` + Actions:** páginas, índices de pasta, JSON de busca, backlinks, sitemap, 404; publicação automática.
 4. **Motor de navegação** (seção 3), reaproveitando a demo.
 5. **`/admin`:** login por token, árvore, editor, prévia ao vivo, `:w` = commit, `:new` por tipo, mídia, status do build.
 6. **Troca:** o repositório do portfólio passa a usar o motor (mesmo endereço).

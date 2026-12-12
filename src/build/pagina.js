@@ -1,7 +1,7 @@
 // Moldura de uma página publicada: abas (menu), troca de idioma, winbar, buffer e statusline.
 // Usada pelo build e pela prévia, para que as duas saiam idênticas.
 
-import { esc } from './render.js';
+import { esc } from '../nucleo/render.js';
 
 const T = {
   pt: { palavras: 'palavras', dica: 'j/k rola · gg topo · G fim · / busca · ? atalhos', ir: 'ir para' },

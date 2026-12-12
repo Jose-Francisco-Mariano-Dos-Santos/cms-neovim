@@ -5,8 +5,8 @@
 
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseYAML } from './yaml.js';
-import { splitFrontmatter, headings, render, slugify } from './render.js';
+import { parseYAML } from '../nucleo/yaml.js';
+import { splitFrontmatter, headings, render, slugify } from '../nucleo/render.js';
 
 function walk(dir, pre = '') {
   return readdirSync(dir, { withFileTypes: true }).flatMap(e =>

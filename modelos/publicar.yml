@@ -24,7 +24,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node .cms/build.mjs . _site --estrito
+      - run: node .cms/bin/cms.mjs build . _site --estrito
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

@@ -1,5 +1,17 @@
 previa/
 saida/
 node_modules/
-graphify-out/
 _site/
+
+# --- ferramentas de trabalho (locais, nunca publicadas)
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+AGENTS.md
+task.md
+implementation_plan*.md
+*_analise.md
+graphify-out/
+.obsidian/
+.vscode/
+.idea/

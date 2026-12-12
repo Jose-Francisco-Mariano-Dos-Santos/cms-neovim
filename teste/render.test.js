@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { parseYAML } from '../motor/yaml.js';
-import { render, headings, slugify, plain } from '../motor/render.js';
-import { highlightLine } from '../motor/realce.js';
-import { carregarSite, urlDe } from '../motor/site.js';
+import { parseYAML } from '../src/nucleo/yaml.js';
+import { render, headings, slugify, plain } from '../src/nucleo/render.js';
+import { highlightLine } from '../src/nucleo/realce.js';
+import { carregarSite, urlDe } from '../src/io/site.js';
 
 // conteúdo real para os testes de integração: $SITE ou ../portfolio (pula se não existir)
 const RAIZ = process.env.SITE ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'portfolio');

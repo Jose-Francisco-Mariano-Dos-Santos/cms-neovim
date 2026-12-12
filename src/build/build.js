@@ -4,11 +4,11 @@
 import { mkdirSync, writeFileSync, cpSync, rmSync, existsSync, readdirSync } from 'node:fs';
 import { join, dirname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { carregarSite } from './site.js';
-import { render, esc, slugify } from './render.js';
+import { carregarSite } from '../io/site.js';
+import { render, esc, slugify } from '../nucleo/render.js';
 import { moldura } from './pagina.js';
 
-const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..');
+const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 const TXT = {
   pt: { tag: t => `# #${t}\nPáginas marcadas com \`#${t}\`:\n`, nf: '# 404 :: página não encontrada\nE37: Nenhum arquivo neste endereço.\n\n- [[index|voltar ao início]]\n' },

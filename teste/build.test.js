@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdi
 import { tmpdir } from 'node:os';
 import { join, dirname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { construir } from '../motor/build.js';
+import { construir } from '../src/build/build.js';
 
 const EXEMPLO = join(dirname(fileURLToPath(import.meta.url)), '..', 'exemplo');
 const novaSaida = () => join(mkdtempSync(join(tmpdir(), 'cms-')), 'saida');
@@ -73,4 +73,14 @@ test('build: rodar duas vezes na mesma saída funciona', () => {
   mkdirSync(join(out, 'sobra'), { recursive: true });
   construir(EXEMPLO, out);
   assert.ok(!existsSync(join(out, 'sobra')), 'a saída anterior devia ser limpa');
+});
+
+test('arquitetura: o núcleo é puro (sem node:* nem imports de fora de src/nucleo)', () => {
+  const nucleo = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'nucleo');
+  for (const f of readdirSync(nucleo).filter(f => f.endsWith('.js'))) {
+    const src = readFileSync(join(nucleo, f), 'utf8');
+    for (const [, alvo] of src.matchAll(/^\s*import\b[^'"]*['"]([^'"]+)['"]/gm)) {
+      assert.ok(alvo.startsWith('./'), `src/nucleo/${f} importa '${alvo}': o núcleo roda no navegador, só pode importar de ./`);
+    }
+  }
 });
