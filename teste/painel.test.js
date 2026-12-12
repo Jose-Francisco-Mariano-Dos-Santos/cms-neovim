@@ -5,6 +5,7 @@ import { mkdtempSync, cpSync, readFileSync, writeFileSync, existsSync, utimesSyn
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
 import { iniciarPainel, caminhoSeguro } from '../src/painel/servidor.js';
 import { separar, juntar, montarCabecalho, nomeDeArquivo } from '../src/nucleo/frontmatter.js';
 import { parseYAML } from '../src/nucleo/yaml.js';
@@ -129,4 +130,67 @@ test('painel: envio de mídia, prévia ao vivo e página renderizada na hora', a
   assert.equal(r.status, 200);
   assert.match(await r.text(), /<main id="buf">/);
   assert.equal((await req('/tema/everblush.css')).status, 200);
+});
+
+test('painel: histórico guarda a versão anterior a cada salvamento (sem duplicar salvamento idêntico)', async () => {
+  const rel = 'notas/primeira.md';
+  const ler = async () => (await req('/_painel/api/arquivo?rel=' + rel)).json();
+  const lista = async () => (await (await req('/_painel/api/historico?rel=' + rel)).json()).versoes;
+  const a = await ler();
+  const n0 = (await lista()).length;
+  let r = await req('/_painel/api/arquivo', { method: 'PUT', body: { rel, src: a.src + '\nversão nova\n', versao: a.versao } });
+  assert.equal(r.status, 200);
+  const vs = await lista();
+  assert.equal(vs.length, n0 + 1);
+  const velha = await (await req(`/_painel/api/historico/ver?rel=${rel}&id=${vs[0].id}`)).json();
+  assert.equal(velha.src, a.src);
+  const b = await ler();
+  await req('/_painel/api/arquivo', { method: 'PUT', body: { rel, src: b.src, versao: b.versao } });
+  assert.equal((await lista()).length, n0 + 1, 'salvar sem mudança não cria versão');
+  assert.equal((await req(`/_painel/api/historico/ver?rel=${rel}&id=../../site.yaml`)).status, 400);
+});
+
+test('painel: lixeira lista e restaura; restaurar não sobrescreve arquivo existente', async () => {
+  const { rel } = await (await req('/_painel/api/novo', { method: 'POST', body: { tipo: 'pagina', titulo: 'Para Restaurar' } })).json();
+  await req('/_painel/api/excluir', { method: 'POST', body: { rel } });
+  const { itens } = await (await req('/_painel/api/lixeira')).json();
+  const it = itens.find(x => x.rel === rel);
+  assert.ok(it);
+  await req('/_painel/api/novo', { method: 'POST', body: { tipo: 'pagina', titulo: 'Para Restaurar' } });
+  assert.equal((await req('/_painel/api/restaurar', { method: 'POST', body: { id: it.id } })).status, 409);
+  await req('/_painel/api/excluir', { method: 'POST', body: { rel } });
+  const r = await req('/_painel/api/restaurar', { method: 'POST', body: { id: it.id } });
+  assert.equal(r.status, 200);
+  assert.ok(existsSync(join(SITE, 'conteudo', rel)));
+  assert.equal((await req('/_painel/api/restaurar', { method: 'POST', body: { id: 'x/../../site.yaml' } })).status, 400);
+});
+
+test('painel: backup .tar.gz contém site.yaml e o conteúdo', async () => {
+  const r = await req('/_painel/api/backup');
+  assert.equal(r.status, 200);
+  const tar = gunzipSync(Buffer.from(await r.arrayBuffer()));
+  const nomes = [];
+  for (let o = 0; o + 512 <= tar.length; ) {
+    const cab = tar.subarray(o, o + 512);
+    if (!cab[0]) break;
+    assert.equal(cab.subarray(257, 262).toString(), 'ustar');
+    const nome = cab.subarray(0, 100).toString().replace(/\0.*$/s, '');
+    const pre = cab.subarray(345, 500).toString().replace(/\0.*$/s, '');
+    nomes.push(pre ? pre + '/' + nome : nome);
+    const tamanho = parseInt(cab.subarray(124, 136).toString(), 8);
+    o += 512 + Math.ceil(tamanho / 512) * 512;
+  }
+  assert.ok(nomes.includes('site.yaml'));
+  assert.ok(nomes.includes('conteudo/notas/primeira.md'));
+});
+
+test('painel: envio com conteúdo diferente da extensão é recusado; cabeçalhos de segurança', async () => {
+  const r = await req('/_painel/api/midia?nome=falso.png', { method: 'POST', raw: '<script>alert(1)</script>' });
+  assert.equal(r.status, 400);
+  assert.match((await r.json()).erro, /não é PNG/);
+  const ui = await req('/_painel/');
+  assert.match(ui.headers.get('content-security-policy'), /script-src 'self'/);
+  assert.equal(ui.headers.get('referrer-policy'), 'no-referrer');
+  await req('/_painel/api/midia?nome=d.svg', { method: 'POST', raw: '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>' });
+  assert.match((await req('/midia/d.svg')).headers.get('content-security-policy'), /^sandbox/);
 });

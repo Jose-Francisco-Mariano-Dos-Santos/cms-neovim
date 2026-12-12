@@ -37,7 +37,9 @@ async function api(rota, { method = 'GET', body, raw } = {}) {
 
 function avisar(msg, erro = false) {
   const el = h('div', { class: 'aviso' + (erro ? ' erro' : ''), role: erro ? 'alert' : 'status' }, msg);
-  document.getElementById('avisos').append(el);
+  const caixa = document.getElementById('avisos');
+  caixa.append(el);
+  while (caixa.children.length > 3) caixa.firstElementChild.remove();
   setTimeout(() => el.remove(), erro ? 8000 : 3500);
 }
 const falhou = e => avisar(e.message, true);
@@ -62,6 +64,7 @@ const quando = ms => {
   if (d < 86400) return `há ${Math.floor(d / 3600)} h`; return new Date(ms).toLocaleDateString('pt-BR');
 };
 const NOME_TIPO = { pagina: 'Página', projeto: 'Projeto', nota: 'Nota' };
+const ESSENCIAIS = new Set(['tipo', 'resumo', 'stack', 'status', 'repo', 'demo', 'tags', 'data', 'rascunho', 'menu']);
 const rotuloCampo = k => ({ titulo: 'Título', resumo: 'Resumo', stack: 'Tecnologias (stack)', status: 'Situação do projeto', repo: 'Repositório',
   demo: 'Demonstração', periodo: 'Período', destaque: 'Destaque', gravacao: 'Gravação de terminal', tags: 'Etiquetas (tags)', aliases: 'Outros nomes (aliases)',
   data: 'Data', atualizado: 'Atualizado em', rascunho: 'Rascunho (não publicar)', ordem: 'Ordem', menu: 'Aparece no menu', capa: 'Imagem de capa',
@@ -74,7 +77,7 @@ async function recarregarEstado() {
 }
 
 // ---------- roteador ----------
-const ROTAS = { '': telaInicio, paginas: telaPaginas, editar: telaEditor, midia: telaMidia, dados: telaDados, config: telaConfig, gerar: telaGerar, ajuda: telaAjuda };
+const ROTAS = { '': telaInicio, paginas: telaPaginas, editar: telaEditor, midia: telaMidia, dados: telaDados, config: telaConfig, gerar: telaGerar, lixeira: telaLixeira, ajuda: telaAjuda };
 let hashAtual = location.hash;
 
 async function rotear() {
@@ -114,7 +117,8 @@ async function telaInicio() {
       h('button', { class: 'bt prim', onclick: () => novaPagina('projeto') }, '+ Novo projeto'),
       h('button', { class: 'bt', onclick: () => novaPagina('nota') }, '+ Nova nota'),
       h('a', { class: 'bt', href: '#/midia' }, 'Enviar arquivo'),
-      h('a', { class: 'bt', href: '#/gerar' }, 'Gerar site')),
+      h('a', { class: 'bt', href: '#/gerar' }, 'Gerar site'),
+      h('a', { class: 'bt', href: '/_painel/api/backup', download: '', title: 'Baixa site.yaml, conteudo/ e gravacoes/ num arquivo .tar.gz' }, 'Baixar backup')),
     h('div', { class: 'duas' },
       h('div', {},
         h('h2', {}, 'Precisam de atenção'),
@@ -242,7 +246,14 @@ async function telaEditor(q) {
     if (st.metaMudou && st.editavel) return juntar({ meta: st.meta, corpo: st.corpo, espaco: st.tem ? st.espaco : true, ordem: [...ordemOriginal, ...Object.keys(campos())] });
     return st.tem ? juntar({ bruto: st.bruto, corpo: st.corpo, espaco: st.espaco }) : st.corpo;
   };
-  const marcarSujo = () => { st.sujo = true; estadoEl.textContent = '● alterações não salvas'; estadoEl.className = 'sujo'; agendarPrevia(); };
+  // rascunho automático no navegador: protege contra fechar a aba, queda de energia ou travamento
+  const chaveRascunho = 'cms-rascunho:' + rel;
+  let tRascunho = null;
+  const guardarRascunho = () => { clearTimeout(tRascunho); tRascunho = setTimeout(() => {
+    try { localStorage.setItem(chaveRascunho, JSON.stringify({ src: fonte(), base: st.versao, quando: Date.now() })); } catch {}
+  }, 800); };
+  const apagarRascunho = () => { clearTimeout(tRascunho); try { localStorage.removeItem(chaveRascunho); } catch {} };
+  const marcarSujo = () => { st.sujo = true; estadoEl.textContent = '● alterações não salvas'; estadoEl.className = 'sujo'; agendarPrevia(); guardarRascunho(); };
   guardaSujo = () => st.sujo;
 
   // título (campo grande, como em painéis de CMS)
@@ -324,8 +335,14 @@ async function telaEditor(q) {
         oninput: e => set(k, e.target.value.trim()) });
       return h('label', { class: 'campo' }, h('span', {}, rotuloCampo(k), c.obrigatorio ? h('b', { style: 'color:var(--verm)' }, ' *') : null), el, h('small', {}, c.desc));
     });
+    // campos essenciais à vista; os demais recolhidos em "Mais opções" (evita o excesso de opções dos painéis tradicionais)
+    const nomes = Object.keys(cs).filter(k => k !== 'titulo');
+    const essencial = k => ESSENCIAIS.has(k) || cs[k].obrigatorio || (st.meta[k] != null && st.meta[k] !== '');
+    const principais = [], outros = [];
+    nomes.forEach((k, i) => (essencial(k) ? principais : outros).push(itens[i]));
     const extras = Object.keys(st.meta).filter(k => !cs[k]);
-    painelCampos.replaceChildren(h('div', { class: 'grade-campos' }, itens),
+    painelCampos.replaceChildren(h('div', { class: 'grade-campos' }, principais),
+      outros.length ? h('details', { class: 'mais' }, h('summary', {}, `Mais opções (${outros.length})`), h('div', { class: 'grade-campos' }, outros)) : null,
       extras.length ? h('p', { class: 'apagado' }, 'Outros campos neste arquivo (mantidos como estão): ', extras.join(', ')) : null);
   }
 
@@ -384,6 +401,7 @@ async function telaEditor(q) {
       const r = await api('arquivo', { method: 'PUT', body: { rel, src, versao: forcar ? undefined : st.versao } });
       Object.assign(st, separar(src), { versao: r.versao, metaMudou: false, sujo: false });
       ordemOriginal = Object.keys(st.meta);
+      apagarRascunho();
       if (st.modo === 'codigo') taCodigo.value = src;
       estadoEl.textContent = '✓ salvo'; estadoEl.className = 'salvo';
       if (r.diagnosticos) mostrarDiags(r.diagnosticos);
@@ -401,7 +419,45 @@ async function telaEditor(q) {
   document.addEventListener('keydown', atalho);
   const antesDeSair = e => { if (st.sujo) { e.preventDefault(); e.returnValue = ''; } };
   window.addEventListener('beforeunload', antesDeSair);
-  sair = () => { document.removeEventListener('keydown', atalho); window.removeEventListener('beforeunload', antesDeSair); clearTimeout(tPrevia); };
+  sair = () => {
+    document.removeEventListener('keydown', atalho); window.removeEventListener('beforeunload', antesDeSair); clearTimeout(tPrevia);
+    // saiu sem salvar: o texto fica guardado no navegador e é oferecido ao reabrir a página
+    if (!st.sujo) apagarRascunho();
+    else { clearTimeout(tRascunho); try { localStorage.setItem(chaveRascunho, JSON.stringify({ src: fonte(), base: st.versao, quando: Date.now() })); } catch {} }
+  };
+
+  // coloca um texto no editor como alteração não salva (recuperação e histórico)
+  function carregarFonte(src) {
+    Object.assign(st, separar(src), { metaMudou: false });
+    ordemOriginal = Object.keys(st.meta);
+    taCorpo.value = st.corpo; taCodigo.value = src; fTitulo.value = st.meta.titulo ?? ''; fTitulo.disabled = !st.editavel;
+    if (st.modo === 'campos') desenharCampos();
+    marcarSujo();
+  }
+
+  async function abrirHistorico() {
+    let versoes;
+    try { versoes = (await api('historico?rel=' + encodeURIComponent(rel))).versoes; } catch (e) { return falhou(e); }
+    if (!versoes.length) return avisar('Ainda não há versões anteriores: elas são guardadas a cada salvamento.');
+    const sel = h('select', { size: Math.min(8, versoes.length) }, versoes.map((v, i) =>
+      h('option', { value: v.id, selected: i === 0 }, `${new Date(v.quando).toLocaleString('pt-BR')} · ${tam(v.tamanho)}`)));
+    const area = h('div', { class: 'diff' }, 'carregando…');
+    let escolhida = '';
+    const mostrarVersao = async () => {
+      try {
+        escolhida = (await api(`historico/ver?rel=${encodeURIComponent(rel)}&id=${encodeURIComponent(sel.value)}`)).src;
+        area.replaceChildren(...diffLinhas(escolhida, fonte()));
+      } catch (e) { area.replaceChildren(h('p', { class: 'erro-campo' }, e.message)); }
+    };
+    sel.onchange = mostrarVersao; mostrarVersao();
+    const corpo = h('div', {}, h('label', { class: 'campo' }, h('span', {}, 'Versões salvas (mais recente primeiro)'), sel),
+      h('p', { class: 'apagado', style: 'font-size:.82rem;margin:.2rem 0' }, h('span', { class: 'del' }, '− só na versão antiga'), '   ', h('span', { class: 'add' }, '+ só no texto atual')), area);
+    const d = document.getElementById('dialogo');
+    d.classList.add('largo');
+    const r = await dialogo('Histórico de versões', corpo, [['Fechar', false], ['Restaurar esta versão no editor', true, 'prim']]);
+    d.classList.remove('largo');
+    if (r && escolhida) { carregarFonte(escolhida); avisar('Versão restaurada no editor. Confira e salve para confirmar.'); }
+  }
 
   const chkPrevia = h('label', { class: 'check', style: 'margin:0' }, h('input', { type: 'checkbox', checked: true, onchange: e => grade.classList.toggle('sem-previa', !e.target.checked) }), 'Prévia');
   mostrar(
@@ -409,6 +465,7 @@ async function telaEditor(q) {
       h('button', { class: 'bt prim', onclick: () => salvar(), title: 'Ctrl+S' }, 'Salvar'),
       h('button', { class: 'bt', onclick: () => salvar(true) }, 'Salvar e fechar'),
       h('a', { class: 'bt fantasma', href: '#/paginas' }, 'Fechar'),
+      h('button', { class: 'bt fantasma', onclick: abrirHistorico, title: 'Versões anteriores deste arquivo' }, 'Histórico'),
       h('span', { class: 'apagado', style: 'font-family:var(--mono);font-size:.82rem' }, rel), estadoEl,
       h('span', { class: 'sp' }), chkPrevia),
     fTitulo,
@@ -418,6 +475,43 @@ async function telaEditor(q) {
   st.modo = 'conteudo'; conteudoAba.replaceChildren(h('div', {}, ferr, taCorpo));
   if (q.get('linha')) irLinha(Number(q.get('linha')));
   atualizarPrevia();
+
+  // havia texto não salvo desta página no navegador?
+  let guardado = null;
+  try { guardado = JSON.parse(localStorage.getItem(chaveRascunho) ?? 'null'); } catch {}
+  if (guardado?.src && guardado.src !== a.src) {
+    const mudou = guardado.base !== a.versao;
+    const ok = await dialogo('Texto não salvo encontrado', h('div', {},
+      h('p', {}, `Há alterações desta página que não foram salvas (${new Date(guardado.quando).toLocaleString('pt-BR')}).`),
+      mudou ? h('p', { class: 'sujo' }, 'Atenção: o arquivo foi alterado depois disso. Ao recuperar, confira com o Histórico antes de salvar.') : null),
+      [['Descartar', false, 'perigo'], ['Recuperar', true, 'prim']]);
+    if (ok) { carregarFonte(guardado.src); avisar('Texto recuperado. Salve para gravar no arquivo.'); }
+    else apagarRascunho();
+  } else if (guardado) apagarRascunho();
+}
+
+// diferença por linha (LCS), mostrando só as mudanças e 2 linhas de contexto
+function diffLinhas(antes, depois) {
+  const a = antes.split('\n'), b = depois.split('\n');
+  if (a.length * b.length > 4e6) return [h('p', { class: 'apagado' }, 'Arquivo grande demais para comparar aqui.')];
+  const n = a.length, m = b.length;
+  const L = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const ops = [];
+  let i = 0, j = 0;
+  while (i < n || j < m) {
+    if (i < n && j < m && a[i] === b[j]) { ops.push([' ', a[i]]); i++; j++; }
+    else if (j < m && (i >= n || L[i][j + 1] >= L[i + 1][j])) ops.push(['+', b[j++]]);
+    else ops.push(['−', a[i++]]);
+  }
+  if (!ops.some(o => o[0] !== ' ')) return [h('p', { class: 'ok-campo' }, 'Igual ao texto atual.')];
+  const mostrar = ops.map((o, k) => o[0] !== ' ' || ops.slice(Math.max(0, k - 2), k + 3).some(x => x[0] !== ' '));
+  const out = [];
+  ops.forEach((o, k) => {
+    if (mostrar[k]) out.push(h('div', { class: o[0] === '+' ? 'add' : o[0] === '−' ? 'del' : 'ctx' }, `${o[0]} ${o[1]}`));
+    else if (mostrar[k - 1]) out.push(h('div', { class: 'sep' }, '⋯'));
+  });
+  return out;
 }
 
 // ---------- mídia ----------
@@ -534,6 +628,28 @@ async function telaGerar() {
     h('div', { class: 'caixa info' },
       h('p', { style: 'margin-top:0' }, 'O site no ar é gerado pelo GitHub Actions a cada envio (push) da pasta do site. Depois de editar aqui, no terminal:'),
       h('pre', { style: 'margin:0', class: 'codigo' }, h('code', {}, `cd ${E?.pasta ?? '<pasta-do-site>'}\ngit add conteudo site.yaml\ngit commit -m "Atualiza conteúdo"\ngit push`))));
+}
+
+// ---------- lixeira e backup ----------
+async function telaLixeira() {
+  const { pasta, itens } = await api('lixeira');
+  const restaurar = async it => {
+    try { const r = await api('restaurar', { method: 'POST', body: { id: it.id } }); avisar('Restaurado: ' + r.rel); telaLixeira(); }
+    catch (e) { falhou(e); }
+  };
+  mostrar(h('h1', {}, 'Lixeira'),
+    h('p', {}, 'Arquivos excluídos pelo painel ficam aqui até você apagá-los na pasta ', h('code', {}, pasta), '.'),
+    itens.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Arquivo', 'Excluído', ''].map(t => h('th', {}, t)))),
+      h('tbody', {}, itens.map(it => h('tr', {},
+        h('td', {}, h('span', { style: 'font-family:var(--mono);font-size:.88rem' }, it.rel)),
+        h('td', { class: 'apagado' }, quando(it.quando)),
+        h('td', {}, h('button', { class: 'bt peq', onclick: () => restaurar(it) }, 'Restaurar'))))))
+      : h('p', { class: 'apagado' }, 'A lixeira está vazia.'),
+    h('h2', {}, 'Cópia de segurança'),
+    h('div', { class: 'caixa info' },
+      h('p', { style: 'margin-top:0' }, 'Baixe uma cópia completa do conteúdo (site.yaml, conteudo/ e gravacoes/) num único arquivo .tar.gz. Guarde-a fora deste computador.'),
+      h('a', { class: 'bt prim', href: '/_painel/api/backup', download: '' }, 'Baixar backup'),
+      h('p', { class: 'apagado', style: 'margin-bottom:0' }, 'Cada arquivo salvo pelo painel também guarda até 30 versões anteriores (botão Histórico no editor).')));
 }
 
 // ---------- ajuda ----------

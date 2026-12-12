@@ -8,7 +8,8 @@
 // "excluir" move para <site>/.lixeira/ em vez de apagar.
 
 import { createServer } from 'node:http';
-import { readFileSync, writeFileSync, existsSync, statSync, mkdirSync, renameSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, statSync, mkdirSync, renameSync, readdirSync, rmSync, rmdirSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
 import { join, resolve, dirname, sep, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -32,6 +33,62 @@ const MIME = {
   '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg', '.zip': 'application/zip',
 };
 const EXT_MIDIA = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.svg', '.pdf', '.mp4', '.webm', '.mp3', '.zip', '.txt']);
+// Assinatura (primeiros bytes) de cada tipo aceito: o envio precisa ser o que a extensão diz.
+const ASSINATURA = {
+  '.png': b => b.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])),
+  '.jpg': b => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+  '.gif': b => b.subarray(0, 3).toString('latin1') === 'GIF',
+  '.webp': b => b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP',
+  '.avif': b => b.subarray(4, 8).toString('latin1') === 'ftyp',
+  '.pdf': b => b.subarray(0, 4).toString('latin1') === '%PDF',
+  '.zip': b => b.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04])),
+  '.mp4': b => b.subarray(4, 8).toString('latin1') === 'ftyp',
+  '.webm': b => b.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3])),
+  '.mp3': b => b.subarray(0, 3).toString('latin1') === 'ID3' || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0),
+  '.svg': b => /<svg[\s>]/i.test(b.subarray(0, 4096).toString('utf8')),
+  '.txt': b => !b.subarray(0, 4096).includes(0),
+};
+ASSINATURA['.jpeg'] = ASSINATURA['.jpg'];
+
+// Política de segurança das páginas servidas pelo painel (o HTML gerado não usa script embutido).
+const CSP = "default-src 'self'; img-src 'self' data: https:; media-src 'self' https:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-src 'self'; frame-ancestors 'self'; object-src 'none'; base-uri 'none'; form-action 'self'";
+const SEGURANCA = { 'content-security-policy': CSP, 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' };
+
+const MAX_VERSOES = 30;
+const CARIMBO = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/;
+const carimbo = () => new Date().toISOString().replace(/[:.]/g, '-');
+
+// .tar.gz sem dependências (formato ustar): lista de [caminho no arquivo, caminho no disco].
+export function tarGz(itens) {
+  const blocos = [];
+  const campo = (cab, ini, tam, valor) => cab.write(valor, ini, tam, 'utf8');
+  const octal = (n, tam) => n.toString(8).padStart(tam - 1, '0') + '\0';
+  for (const [nome, abs] of itens) {
+    let n = nome, prefixo = '';
+    if (Buffer.byteLength(n) > 100) {
+      const i = n.lastIndexOf('/', 155);
+      if (i < 0 || Buffer.byteLength(n.slice(i + 1)) > 100) continue; // nome longo demais para ustar: fica de fora
+      prefixo = n.slice(0, i); n = n.slice(i + 1);
+    }
+    const dados = readFileSync(abs);
+    const cab = Buffer.alloc(512);
+    campo(cab, 0, 100, n); campo(cab, 100, 8, '0000644\0'); campo(cab, 108, 8, '0000000\0'); campo(cab, 116, 8, '0000000\0');
+    campo(cab, 124, 12, octal(dados.length, 12)); campo(cab, 136, 12, octal(Math.floor(statSync(abs).mtimeMs / 1000), 12));
+    campo(cab, 148, 8, '        '); campo(cab, 156, 1, '0'); campo(cab, 257, 6, 'ustar\0'); campo(cab, 263, 2, '00'); campo(cab, 345, 155, prefixo);
+    let soma = 0; for (const b of cab) soma += b;
+    campo(cab, 148, 8, soma.toString(8).padStart(6, '0') + '\0 ');
+    blocos.push(cab, dados, Buffer.alloc((512 - (dados.length % 512)) % 512));
+  }
+  blocos.push(Buffer.alloc(1024));
+  return gzipSync(Buffer.concat(blocos));
+}
+
+function arquivosDe(dir, pre = '') {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true }).flatMap(e => e.name.startsWith('.') ? []
+    : e.isDirectory() ? arquivosDe(join(dir, e.name), pre + e.name + '/') : [pre + e.name]);
+}
+
 const LIMITE_JSON = 2 * 1024 * 1024;
 const LIMITE_MIDIA = 25 * 1024 * 1024;
 
@@ -63,6 +120,7 @@ export function iniciarPainel(pastaSite, { porta = 4321, host = '127.0.0.1', tok
   const site0 = resolve(pastaSite);
   const CONTEUDO = join(site0, 'conteudo');
   const LIXEIRA = join(site0, '.lixeira');
+  const HISTORICO = join(site0, '.historico');
   if (!existsSync(join(site0, 'site.yaml'))) throw new Error(`${site0} não tem site.yaml`);
   const tok = Buffer.from(token);
   let portaReal = porta;
@@ -76,7 +134,10 @@ export function iniciarPainel(pastaSite, { porta = 4321, host = '127.0.0.1', tok
   const json = (res, cod, obj) => { res.writeHead(cod, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); };
   const arquivo = (res, abs) => {
     if (!existsSync(abs) || !statSync(abs).isFile()) return json(res, 404, { erro: 'não encontrado' });
-    res.writeHead(200, { 'content-type': MIME[extname(abs).toLowerCase()] ?? 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+    const ext = extname(abs).toLowerCase();
+    res.writeHead(200, { 'content-type': MIME[ext] ?? 'application/octet-stream', ...SEGURANCA,
+      // SVG pode conter script: aberto direto, roda isolado (sem acesso ao painel)
+      ...(ext === '.svg' ? { 'content-security-policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'" } : {}) });
     res.end(readFileSync(abs));
   };
 
@@ -122,16 +183,42 @@ export function iniciarPainel(pastaSite, { porta = 4321, host = '127.0.0.1', tok
     return { html: moldura(site, { ...p, meta: r.meta }, r), diagnosticos: diagnosticosDe(site, p) };
   }
 
+  // chave do histórico: caminho relativo à pasta do site (conteudo/x.md ou site.yaml)
+  const chaveHist = abs => abs.slice(site0.length + 1).split(sep).join('/');
+
+  function guardarVersao(abs) {
+    if (!existsSync(abs)) return;
+    const dir = join(HISTORICO, chaveHist(abs));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, carimbo()), readFileSync(abs));
+    const todas = readdirSync(dir).filter(n => CARIMBO.test(n)).sort();
+    for (const velha of todas.slice(0, Math.max(0, todas.length - MAX_VERSOES))) rmSync(join(dir, velha));
+  }
+
   function salvar(abs, texto, versaoEsperada) {
     if (existsSync(abs) && versaoEsperada && versao(abs) !== versaoEsperada)
       throw new Falha(409, 'o arquivo foi alterado fora do painel (talvez no Neovim ou no Obsidian) desde que você o abriu. Recarregue para ver a versão atual.');
+    if (existsSync(abs) && readFileSync(abs, 'utf8') === texto) return versao(abs); // nada mudou: sem versão nova
+    guardarVersao(abs);
     mkdirSync(dirname(abs), { recursive: true });
     writeFileSync(abs, texto);
     return versao(abs);
   }
 
+  const absDeChave = rel => rel === 'site.yaml' ? join(site0, 'site.yaml') : caminhoSeguro(CONTEUDO, rel);
+
+  function listarLixeira() {
+    if (!existsSync(LIXEIRA)) return [];
+    return readdirSync(LIXEIRA).filter(c => CARIMBO.test(c)).sort().reverse()
+      .flatMap(c => arquivosDe(join(LIXEIRA, c)).map(rel => ({ id: `${c}/${rel}`, rel, quando: statSync(join(LIXEIRA, c)).mtimeMs })));
+  }
+
+  function limparVazias(dir, ate) {
+    while (dir.startsWith(ate + sep) && existsSync(dir) && !readdirSync(dir).length) { rmdirSync(dir); dir = dirname(dir); }
+  }
+
   function paraLixeira(abs, rel) {
-    const destino = join(LIXEIRA, new Date().toISOString().replace(/[:.]/g, '-'), rel);
+    const destino = join(LIXEIRA, carimbo(), rel);
     mkdirSync(dirname(destino), { recursive: true });
     renameSync(abs, destino);
     return destino;
@@ -213,6 +300,8 @@ export function iniciarPainel(pastaSite, { porta = 4321, host = '127.0.0.1', tok
       const abs = caminhoSeguro(CONTEUDO, rel);
       if (existsSync(abs) && q.get('substituir') !== '1') throw new Falha(409, `já existe ${rel}`);
       const dados = await lerCorpo(req, LIMITE_MIDIA);
+      if (!ASSINATURA[ext]?.(dados)) throw new Falha(400, `o conteúdo do arquivo não é ${ext.slice(1).toUpperCase()} (a extensão não corresponde ao tipo real)`);
+      if (existsSync(abs)) guardarVersao(abs);
       mkdirSync(dirname(abs), { recursive: true });
       writeFileSync(abs, dados);
       return json(res, 201, { rel });
@@ -230,9 +319,47 @@ export function iniciarPainel(pastaSite, { porta = 4321, host = '127.0.0.1', tok
       return json(res, 200, { ...r, saida: saidaPrevia });
     }
 
-    if (rota === 'lixeira' && metodo === 'GET') {
-      const itens = existsSync(LIXEIRA) ? readdirSync(LIXEIRA).sort().reverse() : [];
-      return json(res, 200, { pasta: LIXEIRA, itens });
+    if (rota === 'lixeira' && metodo === 'GET') return json(res, 200, { pasta: LIXEIRA, itens: listarLixeira() });
+
+    if (rota === 'restaurar' && metodo === 'POST') {
+      const { id } = await corpoJSON();
+      const [c, ...resto] = String(id ?? '').split('/');
+      const rel = resto.join('/');
+      if (!CARIMBO.test(c)) throw new Falha(400, 'item inválido');
+      const origem = caminhoSeguro(join(LIXEIRA, c), rel);
+      const destino = caminhoSeguro(CONTEUDO, rel);
+      if (!existsSync(origem)) throw new Falha(404, 'item não está na lixeira');
+      if (existsSync(destino)) throw new Falha(409, `já existe ${rel}; renomeie ou exclua o atual antes de restaurar`);
+      mkdirSync(dirname(destino), { recursive: true });
+      renameSync(origem, destino);
+      limparVazias(dirname(origem), LIXEIRA);
+      return json(res, 200, { rel });
+    }
+
+    if (rota === 'historico' && metodo === 'GET') {
+      const abs = absDeChave(q.get('rel'));
+      const dir = join(HISTORICO, chaveHist(abs));
+      const ids = existsSync(dir) ? readdirSync(dir).filter(n => CARIMBO.test(n)).sort().reverse() : [];
+      return json(res, 200, { versoes: ids.map(id => ({ id, tamanho: statSync(join(dir, id)).size,
+        quando: Date.parse(id.replace(/T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z$/, 'T$1:$2:$3.$4Z')) })) });
+    }
+
+    if (rota === 'historico/ver' && metodo === 'GET') {
+      const abs = absDeChave(q.get('rel'));
+      const id = q.get('id') ?? '';
+      if (!CARIMBO.test(id)) throw new Falha(400, 'versão inválida');
+      const f = join(HISTORICO, chaveHist(abs), id);
+      if (!existsSync(f)) throw new Falha(404, 'versão não encontrada');
+      return json(res, 200, { src: readFileSync(f, 'utf8') });
+    }
+
+    if (rota === 'backup' && metodo === 'GET') {
+      const itens = [['site.yaml', join(site0, 'site.yaml')],
+        ...arquivosDe(CONTEUDO).map(r => ['conteudo/' + r, join(CONTEUDO, r)]),
+        ...arquivosDe(join(site0, 'gravacoes')).map(r => ['gravacoes/' + r, join(site0, 'gravacoes', r)])];
+      const nome = `backup-${carimbo().slice(0, 19)}.tar.gz`;
+      res.writeHead(200, { 'content-type': 'application/gzip', 'content-disposition': `attachment; filename="${nome}"`, 'cache-control': 'no-store' });
+      return res.end(tarGz(itens));
     }
 
     throw new Falha(404, 'rota desconhecida');
@@ -254,7 +381,7 @@ export function iniciarPainel(pastaSite, { porta = 4321, host = '127.0.0.1', tok
     const p = site.paginas.find(q => q.url === alvo);
     if (!p) { res.writeHead(404, { 'content-type': 'text/html; charset=utf-8' }); return res.end('<p>Página não encontrada. <a href="/_painel/">Voltar ao painel</a></p>'); }
     const r = site.renderizar(p, { diagnosticos: false });
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', ...SEGURANCA });
     res.end(moldura(site, p, r));
   }
 
@@ -268,7 +395,7 @@ export function iniciarPainel(pastaSite, { porta = 4321, host = '127.0.0.1', tok
       if (u.searchParams.has('t')) {
         const t = u.searchParams.get('t');
         if (t.length === token.length && timingSafeEqual(Buffer.from(t), tok)) {
-          res.writeHead(303, { 'set-cookie': `cms_painel=${token}; HttpOnly; SameSite=Strict; Path=/`, location: '/_painel/' });
+          res.writeHead(303, { 'set-cookie': `cms_painel=${token}; HttpOnly; SameSite=Strict; Path=/`, location: '/_painel/', 'referrer-policy': 'no-referrer' });
           return res.end();
         }
       }

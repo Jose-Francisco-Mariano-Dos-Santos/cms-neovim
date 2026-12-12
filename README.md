@@ -34,7 +34,7 @@ node bin/cms.mjs build exemplo         # gera exemplo/_site
 python3 -m http.server -d exemplo/_site 8000
 node bin/cms.mjs previa <pasta>        # prévia local, com rascunhos, em previa/
 node bin/cms.mjs painel <pasta>        # painel de administração no navegador
-npm test                               # 40 testes
+npm test                               # 44 testes
 ```
 
 ### Painel de administração
@@ -49,15 +49,22 @@ npm test                               # 40 testes
 | Mídia | envio por arrastar e soltar, galeria, cópia do código `![[midia/...]]` |
 | Dados e Configuração | edição de `dados/*.yaml` e `site.yaml` com validação antes de salvar |
 | Gerar site | verifica todas as páginas e gera o site em `previa/` |
+| Lixeira e backup | restaura arquivos excluídos e baixa uma cópia completa do conteúdo (`.tar.gz`) |
 
 O painel não tem banco de dados: lê e grava os próprios arquivos `.md` e `.yaml`. Se só o texto
 muda, o cabeçalho original é mantido como estava; se um arquivo for alterado por fora depois de
 aberto no painel, o salvamento é recusado com um aviso, para não sobrescrever a edição manual.
 
+Proteção contra perda de texto: o que é digitado fica guardado no navegador até ser salvo (e é
+oferecido de volta ao reabrir a página); cada salvamento guarda a versão anterior em `.historico/`
+(até 30 por arquivo), com comparação e restauração pelo botão *Histórico*; excluir move para
+`.lixeira/`. As duas pastas ficam na pasta do site e devem ir para o `.gitignore` dela.
+
 Segurança: o servidor escuta apenas em `127.0.0.1`, exige a chave de acesso aleatória exibida no
 terminal (convertida em cookie `HttpOnly`/`SameSite=Strict`), confere o cabeçalho `Host`, exige um
-cabeçalho próprio em toda escrita, restringe caminhos e tipos de arquivo à pasta do site e move
-arquivos excluídos para `.lixeira/` em vez de apagá-los.
+cabeçalho próprio em toda escrita, envia política de segurança de conteúdo (CSP) e
+`Referrer-Policy: no-referrer`, restringe caminhos e tipos de arquivo à pasta do site, confere a
+assinatura real de cada arquivo enviado e abre SVG isolado (`sandbox`).
 
 Para um site próprio, copie a pasta `exemplo/` (que contém `site.yaml` e `conteudo/`) e rode
 `node bin/cms.mjs build <pasta-do-site>`. Para publicar no GitHub Pages a cada commit, copie
@@ -91,7 +98,10 @@ O código é dividido em camadas; cada uma só depende das que estão acima dela
 - [x] CI em Linux, Windows e macOS
 - [ ] busca visual sobre `busca.json` (telescope), árvore de arquivos e linha de comando `:`
 - [x] painel de administração local (`cms painel`)
+- [x] histórico de versões, recuperação de texto não salvo, lixeira e backup
+- [ ] banco de dados opcional (SQLite embutido no Node), usuários com papéis e 2FA, auditoria e backups automáticos
 - [ ] painel hospedado, salvando por commit na API do GitHub
+- [ ] temas selecionáveis
 
 ## Como foi feito
 

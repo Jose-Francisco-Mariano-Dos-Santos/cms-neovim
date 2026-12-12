@@ -136,3 +136,33 @@ dialog .botoes { display: flex; justify-content: flex-end; gap: .5rem; margin-to
 .ajuda td:first-child { font-family: var(--mono); font-size: .85rem; white-space: nowrap; }
 .campo-bool { margin: .3rem 0 .85rem; }
 .campo-bool small { display: block; color: var(--apagado); font-size: .78rem; margin-top: .2rem; }
+
+/* histórico e "mais opções" */
+dialog.largo { width: min(980px, 95vw); }
+.diff { max-height: 55vh; overflow: auto; background: var(--campo); border: 1px solid var(--linha); border-radius: 6px; padding: .5rem 0; font-family: var(--mono); font-size: .8rem; white-space: pre-wrap; word-break: break-word; }
+.diff > div { padding: 0 .7rem; }
+.add { color: var(--verde); } .diff .add { background: #8ccf7e14; }
+.del { color: var(--verm); } .diff .del { background: #e5747414; }
+.diff .ctx { color: var(--apagado); }
+.diff .sep { color: var(--borda); text-align: center; }
+details.mais { margin: .3rem 0 1rem; border-top: 1px solid var(--linha); padding-top: .6rem; }
+details.mais summary { cursor: pointer; color: var(--ciano); margin-bottom: .7rem; }
+
+/* telas pequenas e celular */
+@media (max-width: 1100px) {
+  .ed-grade { grid-template-columns: minmax(0, 1fr); }
+  .previa { position: static; }
+  .previa iframe { height: 70vh; }
+}
+@media (max-width: 760px) {
+  body { font-size: 14px; }
+  .corpo { flex-direction: column; }
+  .lateral { width: auto; flex-direction: row; overflow-x: auto; padding: 0; border-right: none; border-bottom: 1px solid var(--linha); }
+  .lateral a { border-left: none; border-bottom: 3px solid transparent; white-space: nowrap; padding: .6rem .8rem; }
+  .lateral a.at { border-bottom-color: var(--verde); }
+  main { padding: 1rem .8rem 3rem; }
+  .filtros input[type=search] { width: 100%; }
+  table { display: block; overflow-x: auto; }
+  .lista-lado { grid-template-columns: minmax(0, 1fr); }
+  .ed-barra { top: -1rem; }
+}

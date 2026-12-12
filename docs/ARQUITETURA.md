@@ -132,6 +132,24 @@ Layout igual ao site: árvore de `conteudo/` à esquerda, **buffer editável** n
 Também dá para editar pelo Neovim/Obsidian + `git push`: os dois caminhos geram o mesmo commit.
 O painel é público, mas sem um token válido não consegue gravar nada.
 
+### Prioridades do painel (2026-12-12; detalhes no plano local `implementation_plan.md`)
+Baseadas em reclamações recorrentes de outros CMS: perda de texto e excesso de revisões (WordPress),
+painel carregado de opções (Joomla), falhas de segurança no plugin de administração (Grav),
+fluxo editorial instável (Decap), configuração pesada (Strapi).
+- **Máxima — dados e segurança:**
+  - feito: histórico de versões, recuperação de texto não salvo, lixeira, backup, CSP, conferência do tipo real dos envios;
+  - a fazer: banco de dados opcional (`node:sqlite`, com os arquivos continuando como fonte da verdade e importação/exportação sem perda), usuários com papéis, senha `scrypt` e 2FA TOTP, registro de auditoria, backups automáticos com rotação, criptografia e verificação de integridade (SHA-256), retenção e LGPD.
+- **Média:**
+  - renomear/mover atualizando links;
+  - commit pelo painel;
+  - agendamento de publicação;
+  - painel hospedado;
+  - verificação de acessibilidade.
+- **Baixa — temas selecionáveis, como no Joomla:**
+  - `temas/<nome>/` com `tema.yaml` e tokens de cor;
+  - escolha em `site.yaml` e tela *Aparência* com prévia;
+  - Everblush continua o padrão.
+
 ## 6. Funcionalidades extras possíveis
 - **Currículo gerado do mesmo conteúdo**: `dados/*.yaml` alimentam o portfólio *e* o PDF/DOCX do currículo (uma fonte só, nunca desatualiza).
 - RSS e sitemap automáticos.
